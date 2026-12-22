@@ -14,6 +14,10 @@ godot --path .
 
 Oder das Projekt im Godot-Editor öffnen und F5 drücken.
 
+## Vorführung
+
+Wer den Titel ein paar Sekunden in Ruhe lässt, bekommt die Savanne vorgeführt: Der Wagen fährt von selbst durch elf Szenen vom Morgen bis in die Nacht, etwa neben rennenden Zebras, vorbei an Elefanten im Sonnenuntergang oder zum Dorffeuer. „Savanne anschauen“ im Hauptmenü startet sie sofort. Jede Taste holt das Menü zurück. Gespeichert wird dabei nichts. Szenen, Uhrzeiten und Dauer stehen oben in `scripts/core/attract.gd`.
+
 ## Spielen
 
 - An jedem Ort steht ein Schwarzes Brett. Im Ort anhalten und **A** drücken: Aufträge, Tanken, an Werkstatt und Rangerstation auch Reparatur. Umbauten gibt es in der Werkstatt.

@@ -2,9 +2,20 @@ class_name TitleArt
 extends Control
 ## Gezeichneter Titelhintergrund: Abendhimmel, Hügel, Akazien.
 
+var wait := false:            ## Hinweis, solange die Vorführwelt entsteht
+	set(v):
+		if v != wait:
+			wait = v
+			_note.visible = v
+var _note := UiKit.label("Die Savanne erwacht ...", 26, Color(1.0, 0.93, 0.80))
+
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_note.visible = false
+	add_child(_note)
+	_note.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 60)
 	resized.connect(queue_redraw)
 
 

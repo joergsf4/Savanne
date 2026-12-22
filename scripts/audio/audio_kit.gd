@@ -8,6 +8,7 @@ var truck: Truck
 var _p: Dictionary = {}
 var _one: Dictionary = {}
 var _rattle_t := 0.0
+var level := 1.0             ## leiser in der Vorführung
 
 
 func _ready() -> void:
@@ -45,7 +46,7 @@ func bind(t: Truck) -> void:
 	t.bumped.connect(func(s: float) -> void:
 		if _rattle_t <= 0.0:
 			_rattle_t = 0.25
-			play("thud", lerpf(-18.0, -4.0, s)))
+			play("thud", lerpf(-18.0, -4.0, s) + linear_to_db(maxf(level, 0.001))))
 
 
 func _loop(n: String, d: PackedFloat32Array) -> void:
@@ -58,6 +59,7 @@ func _loop(n: String, d: PackedFloat32Array) -> void:
 
 func _mix(n: String, vol: float, pitch := 1.0) -> void:
 	var p: AudioStreamPlayer = _p[n]
+	vol *= level
 	p.volume_db = linear_to_db(maxf(vol, 0.0001))
 	p.pitch_scale = maxf(pitch, 0.05)
 	if vol > 0.002 and not p.playing:
@@ -68,7 +70,7 @@ func _mix(n: String, vol: float, pitch := 1.0) -> void:
 
 func _process(dt: float) -> void:
 	_rattle_t -= dt
-	if truck == null or not is_instance_valid(truck) or not Game.playing or get_tree().paused:
+	if truck == null or not is_instance_valid(truck) or not (Game.playing or Game.demo) or get_tree().paused:
 		for n: String in _p:
 			_mix(n, 0.0)
 		return

@@ -20,6 +20,7 @@ var terrain: Terrain
 var world: WorldGen
 var quests: QuestManager
 var playing := false
+var demo := false               ## Vorführung im Titel läuft, es wird nichts gespeichert
 var auto_test := false
 var test_save := false
 var using_pad := true
@@ -107,7 +108,7 @@ func has_save() -> bool:
 func save_game(path := "") -> bool:
 	if path == "":
 		path = save_path()
-	if truck == null or not is_instance_valid(truck):
+	if demo or truck == null or not is_instance_valid(truck):
 		return false
 	var f := truck.global_basis.z
 	var d := {

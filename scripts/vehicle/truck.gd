@@ -51,6 +51,7 @@ var dirt := 0.0                  ## Staub auf dem Lack, Wasser wäscht ihn ab
 var washed := 0.0
 var trailer: Trailer
 var controls_enabled := true
+var autopilot := false           ## Eingaben kommen von außen (Vorführung)
 # Eingaben (auch von Tests gesetzt)
 var in_gas := 0.0
 var in_brake := 0.0
@@ -231,7 +232,7 @@ func cycle_mode() -> void:
 
 
 func _physics_process(dt: float) -> void:
-	if not Game.auto_test:
+	if not Game.auto_test and not autopilot:
 		_read_input(dt)
 	_drive_logic(dt)
 	var up := global_basis.y

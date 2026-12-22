@@ -35,7 +35,7 @@ func run() -> void:
 	await main.ready
 	await wait(5)
 	var a := OS.get_cmdline_user_args()
-	(main._overlay.get_child(0) as GameMenu)._seed.text = a[1] if a.size() > 1 else "3"
+	main._menu._seed.text = a[1] if a.size() > 1 else "3"
 	await btn(JOY_BUTTON_A)
 	runner.check(main._thread != null or Game.playing, "A startet ein neues Spiel")
 	if not Game.playing:

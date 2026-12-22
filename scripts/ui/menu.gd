@@ -8,6 +8,7 @@ signal load_save
 signal tow
 signal journal
 signal to_title
+signal watch
 
 const HELP := [
 	["Gas / Bremse, rückwärts", "RT / LT", "W / S"],
@@ -64,6 +65,7 @@ func _main() -> void:
 		_seed = LineEdit.new()
 		_seed.text = str(randi() % 100000)
 		_v.add_child(_seed)
+		_v.add_child(UiKit.button("Savanne anschauen", func() -> void: watch.emit()))
 	_v.add_child(UiKit.button("Steuerung", _help))
 	_v.add_child(UiKit.button("Optionen", _options))
 	if pause:

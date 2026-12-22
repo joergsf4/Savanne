@@ -24,6 +24,16 @@ var _save := {}
 var radio: CarRadio
 var _settlements: Array[Settlement] = []
 var _place := {}
+var attract_on := not Game.auto_test   ## Vorführung im Titel nach kurzer Ruhe
+var _attract: Attract
+var _menu: GameMenu
+var _idle := 0.0
+var _watching := false                 ## Menü ausgeblendet, Vorführung läuft
+var _stirred := 0.0
+var _late: Array[Thread] = []          ## abgebrochene Weltaufbauten, die noch auslaufen
+
+const ATTRACT_LOAD := 6.0              ## Sekunden ohne Eingabe bis zum Aufbau der Vorführwelt
+const ATTRACT_HIDE := 14.0             ## ... bis das Menü verschwindet
 
 
 func _ready() -> void:
@@ -45,10 +55,16 @@ func _title() -> void:
 	bg.add_child(m)
 	m.setup(false)
 	_overlay = bg
+	_menu = m
+	_idle = 0.0
+	_watching = false
+	m.watch.connect(func() -> void: _watch(true))
 	m.start_new.connect(func(s: int) -> void:
+		_stop_attract()
 		Game.new_game(s)
 		begin({}))
 	m.load_save.connect(func() -> void:
+		_stop_attract()
 		var d := Game.read_save()
 		if d.is_empty():
 			Game.new_game(randi() % 100000)
@@ -62,7 +78,95 @@ func _close_overlay() -> void:
 	get_tree().paused = false
 
 
+## Titel ohne Eingabe: erst entsteht im Hintergrund eine Welt, dann läuft dort die Vorführung.
+func _title_step(dt: float) -> void:
+	_idle += dt
+	if _attract == null:
+		if _watching or attract_on and _idle > (ATTRACT_HIDE if OS.has_feature("web") else ATTRACT_LOAD):
+			_attract = Attract.new()
+			add_child(_attract)
+			_attract.start(self)
+		return
+	if _attract.failed:
+		_stop_attract()
+		attract_on = false
+		_watch(false)
+		return
+	var bg := _overlay as TitleArt
+	if _attract.live:
+		bg.self_modulate.a = move_toward(bg.self_modulate.a, 0.0, dt * 0.9)
+		if not _watching and attract_on and _idle > ATTRACT_HIDE:
+			_watch(true)
+	bg.wait = _watching and not _attract.live
+	var a := move_toward(_menu.modulate.a, 0.0 if _watching else 1.0, dt * (1.6 if _watching else 5.0))
+	if a != _menu.modulate.a:
+		_menu.modulate.a = a
+		_menu.visible = a > 0.0
+	_attract.show_frame = _watching
+	_attract.menu_open = not _watching
+
+
+func _watch(on: bool) -> void:
+	_idle = 0.0
+	_stirred = 0.0
+	if _watching == on:
+		return
+	_watching = on
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if on else Input.MOUSE_MODE_VISIBLE
+	if on:
+		_menu.release_focus()
+		var f := get_viewport().gui_get_focus_owner()
+		if f != null:
+			f.release_focus()
+	else:
+		_menu.visible = true
+		UiKit.focus_first(_menu)
+
+
+## Jede Taste holt das Menü zurück. Sie löst dort noch nichts aus.
+func _input(e: InputEvent) -> void:
+	if not _overlay is TitleArt:
+		return
+	var press := e.is_pressed() and not e.is_echo() and (e is InputEventKey or e is InputEventMouseButton or e is InputEventJoypadButton or e is InputEventScreenTouch)
+	var move := e is InputEventJoypadMotion and absf((e as InputEventJoypadMotion).axis_value) > 0.5
+	if e is InputEventMouseMotion:
+		# Ein Rempler am Tisch zählt nicht
+		_stirred += (e as InputEventMouseMotion).relative.length()
+		move = _stirred > 60.0 and _idle > 1.0
+	if _watching:
+		if press or move and _idle > 1.0:
+			_watch(false)
+			get_viewport().set_input_as_handled()
+	elif press or move or e is InputEventMouseMotion:
+		_idle = 0.0
+		if OS.has_feature("web") and _attract != null and not _attract.live:
+			_stop_attract()      # ohne Threads würde der Aufbau das Menü bremsen
+
+
+func _stop_attract() -> void:
+	if _attract == null:
+		return
+	var t := _attract.stop()
+	if t != null:
+		_late.append(t)
+	remove_child(_attract)
+	_attract.queue_free()
+	_attract = null
+	audio.level = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _overlay is TitleArt:
+		_overlay.self_modulate.a = 1.0
+
+
+func _exit_tree() -> void:
+	_stop_attract()
+	for t in _late:
+		t.wait_to_finish()
+	_late.clear()
+
+
 func begin(save: Dictionary) -> void:
+	_stop_attract()
 	_close_overlay()
 	_save = save
 	_loading = Control.new()
@@ -92,6 +196,13 @@ func begin(save: Dictionary) -> void:
 
 
 func _process(dt: float) -> void:
+	for t in _late.duplicate():
+		if not t.is_alive():
+			t.wait_to_finish()
+			_late.erase(t)
+	if _overlay is TitleArt:
+		_title_step(dt)
+		return
 	if _growing:
 		_load_label.text = world.get_status()
 		_load_bar.value = world.progress
@@ -117,47 +228,65 @@ func _process(dt: float) -> void:
 		truck.set_upright()
 
 
+## Gelände, Orte, Wagen und Tiere. slow verteilt den Aufbau auf viele Bilder, damit der Titel nicht hängt.
+func build_land(into: Node3D, w: WorldGen, slow := false) -> Dictionary:
+	Game.world = w
+	var ter := Terrain.new()
+	into.add_child(ter)
+	ter.setup(w)
+	Game.terrain = ter
+	var yards := {}
+	var places: Array[Settlement] = []
+	for p in w.places:
+		if slow:
+			await get_tree().process_frame
+			if not is_instance_valid(into) or not into.is_inside_tree():
+				return {}
+		var s := Settlement.new()
+		into.add_child(s)
+		s.setup(w, p)
+		places.append(s)
+		yards[p.id] = s.yard_pos
+	into.add_child(DayCycle.new())
+	var t := Truck.new()
+	t.world = w
+	t.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	into.add_child(t)
+	Game.truck = t
+	var herds: Array[Herd] = []
+	for h in w.herd_spots:
+		if slow:
+			await get_tree().process_frame
+			if not is_instance_valid(into) or not into.is_inside_tree():
+				return {}
+		var hd := Herd.new()
+		into.add_child(hd)
+		hd.setup(w, h.kind, h.pos, h.n, int(h.id) + 1)
+		herds.append(hd)
+	for h in w.wild_spots:
+		if Birds.S.has(h.kind):
+			var bi := Birds.new()
+			into.add_child(bi)
+			bi.setup(w, h.kind, h.pos, h.n, h.r)
+			continue
+		var wl := Wildlife.new()
+		into.add_child(wl)
+		wl.setup(w, h.kind, h.pos, h.n, h.r)
+	return {"truck": t, "settlements": places, "herds": herds, "yards": yards}
+
+
 func _build() -> void:
 	root = Node3D.new()
 	root.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(root)
-	Game.world = world
-	var ter := Terrain.new()
-	root.add_child(ter)
-	ter.setup(world)
-	Game.terrain = ter
-	var yards := {}
-	_settlements.clear()
-	for p in world.places:
-		var s := Settlement.new()
-		root.add_child(s)
-		s.setup(world, p)
-		_settlements.append(s)
-		yards[p.id] = s.yard_pos
-	root.add_child(DayCycle.new())
-	truck = Truck.new()
-	truck.world = world
-	truck.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
-	root.add_child(truck)
-	Game.truck = truck
+	var land: Dictionary = await build_land(root, world)
+	truck = land.truck
+	_settlements.assign(land.settlements)
 	var qm := QuestManager.new()
 	root.add_child(qm)
-	qm.setup(world, yards)
+	qm.setup(world, land.yards)
 	Game.quests = qm
-	for h in world.herd_spots:
-		var hd := Herd.new()
-		root.add_child(hd)
-		hd.setup(world, h.kind, h.pos, h.n, int(h.id) + 1)
-		qm.herds.append(hd)
-	for h in world.wild_spots:
-		if Birds.S.has(h.kind):
-			var bi := Birds.new()
-			root.add_child(bi)
-			bi.setup(world, h.kind, h.pos, h.n, h.r)
-			continue
-		var wl := Wildlife.new()
-		root.add_child(wl)
-		wl.setup(world, h.kind, h.pos, h.n, h.r)
+	qm.herds.assign(land.herds)
 	qm.finished.connect(_on_finished)
 	qm.started.connect(func(q: Quest) -> void: hud.banner(q.title, [q.steps[0].text] as Array[String]))
 	cam = ChaseCamera.new()
@@ -189,7 +318,7 @@ func _build() -> void:
 		truck.odometer = _save.odo
 		truck.dt_train.mode = _save.mode as Drivetrain.Mode
 		qm.restore(_save.quest)
-	ter.update_colliders(truck.global_position)
+	Game.terrain.update_colliders(truck.global_position)
 	_loading.queue_free()
 	Game.playing = true
 	if _save.is_empty():

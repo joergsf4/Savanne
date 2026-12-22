@@ -18,6 +18,7 @@ const VILLAGE_NAMES: Array[String] = ["Kijani", "Mbali", "Jua Kali", "Tamaro", "
 
 var seed_value := 0
 var progress := 0.0
+var cancelled := false        ## Ergebnis wird nicht mehr gebraucht, so früh wie möglich aufhören
 var _stage := 0
 
 
@@ -82,6 +83,8 @@ func _all_rows(f: Callable) -> void:
 	var from := progress
 	var t := Time.get_ticks_msec()
 	for j in N:
+		if cancelled:
+			return
 		f.call(j)
 		if Time.get_ticks_msec() - t > 60:
 			progress = from + 0.18 * j / N
@@ -98,6 +101,8 @@ func generate() -> void:
 	_step(0.05, 1)
 	await _pause()
 	heights = await _float_rows(_height_row)
+	if cancelled:
+		return
 	road_d.resize(N * N)
 	road_d.fill(ROAD_MAX)
 	road_k.resize(N * N)
@@ -108,14 +113,20 @@ func generate() -> void:
 	_make_peaks(rng)
 	_step(0.4, 3)
 	await _pause()
+	if cancelled:
+		return
 	RoadNetwork.new(self, rng).build()
 	_make_stations()
 	_make_mud(rng)
 	_step(0.6, 4)
 	await _pause()
+	if cancelled:
+		return
 	await _make_surface()
 	_step(0.8, 5)
 	await _pause()
+	if cancelled:
+		return
 	_make_scatter(rng)
 	await _pause()
 	_make_shore(rng)
@@ -146,6 +157,9 @@ func _setup_noise(rng: RandomNumberGenerator) -> void:
 func _float_rows(f: Callable) -> PackedFloat32Array:
 	await _all_rows(f)
 	var out := PackedFloat32Array()
+	if cancelled:
+		_rows.clear()
+		return out
 	for r: PackedFloat32Array in _rows:
 		out.append_array(r)
 	_rows.clear()
@@ -552,6 +566,9 @@ func _make_mud(rng: RandomNumberGenerator) -> void:
 
 func _make_surface() -> void:
 	await _all_rows(_surface_row)
+	if cancelled:
+		_rows.clear()
+		return
 	for r: Array in _rows:
 		surf.append_array(r[0] as PackedByteArray)
 		colors.append_array(r[1] as PackedByteArray)

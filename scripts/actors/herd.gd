@@ -16,6 +16,10 @@ var kind := "zebra"
 var home := Vector3.ZERO
 var goal := Vector3.INF       ## Ziel beim Treiben (z. B. Wasserstelle)
 var animals: Array[Dictionary] = []
+var calm := 1.0               ## kleiner = lässt den Wagen näher heran
+var lead := Vector3.INF       ## Punkt, dem die Herde im Verband folgt (Vorführung)
+var lead_dir := Vector3.FORWARD
+var lead_v := 0.0
 var _rng := RandomNumberGenerator.new()
 var _dust: GPUParticles3D
 
@@ -88,11 +92,14 @@ func _process(dt: float) -> void:
 	var c := center()
 	if WorldGen.flat_dist(tp, c) > 650.0:
 		return
+	if lead != Vector3.INF:
+		_march(dt, tp)
+		return
 	var driven := goal != Vector3.INF
 	var fast: float = SPEED[kind]
 	var tv := tr.linear_velocity.length()
 	# Wer langsam fährt, darf näher heran.
-	var scare := 17.0 if driven else (16.0 + clampf(tv * 3.2, 0.0, 45.0)) * float(NERVES.get(kind, 1.0))
+	var scare := 17.0 if driven else (16.0 + clampf(tv * 3.2, 0.0, 45.0)) * float(NERVES.get(kind, 1.0)) * calm
 	var mean := Vector3.ZERO
 	for a in animals:
 		if a.flee:
@@ -189,6 +196,60 @@ func _process(dt: float) -> void:
 		node.fear = move_toward(node.fear, 1.0 if a.flee else 0.0, dt * (5.0 if a.flee else 0.7))
 		_apply(a, dt)
 		node.tick(dt, a.v, tp + Vector3(0, 0.8, 0) if float(a.watch) > 0.0 and not a.flee and d < 160.0 else Vector3.INF)
+		if float(a.v) > 4.0:
+			runners += 1
+			dust_at += a.pos
+	_stir(runners, dust_at / maxf(runners, 1.0))
+
+
+## Platz im Verband: quer und längs zum Leitpunkt
+func form(wide: float, long: float, file := false) -> void:
+	var n := animals.size()
+	for i in n:
+		var a := animals[i]
+		a.slot = Vector2(_rng.randf_range(-wide, wide), ((i + 0.5) / n - 0.5) * long + (0.0 if file else _rng.randf_range(-2.0, 2.0)))
+		var side := Vector3(-lead_dir.z, 0, lead_dir.x)
+		var p := lead + side * (a.slot as Vector2).x + lead_dir * (a.slot as Vector2).y
+		a.pos = world.ground(p.x, p.z)
+		a.yaw = atan2(-lead_dir.x, -lead_dir.z)
+		a.v = lead_v
+		var node: Critter = a.node
+		node.want_lie = false
+		node.lie = 0.0
+		_apply(a)
+
+
+## Im Verband laufen: jedes Tier hält seinen Platz, aber nicht wie am Schnürchen.
+func _march(dt: float, tp: Vector3) -> void:
+	var side := Vector3(-lead_dir.z, 0, lead_dir.x)
+	var runners := 0
+	var dust_at := Vector3.ZERO
+	for a in animals:
+		var node: Critter = a.node
+		var p: Vector3 = a.pos
+		var slot: Vector2 = a.slot
+		a.ph = float(a.ph) + dt * (0.5 + 0.2 * float(a.size))
+		var off := lead + side * (slot.x + sin(float(a.ph)) * 1.2) + lead_dir * (slot.y + sin(float(a.ph) * 0.7) * 2.5) - p
+		var want := clampf(lead_v + off.dot(lead_dir) * 0.4, 0.0, maxf(lead_v * 1.35, 1.0))
+		a.v = move_toward(a.v, want, dt * 5.0)
+		var dir := (lead_dir + side * clampf(off.dot(side) * 0.12, -0.45, 0.45)).normalized()
+		for b in animals:
+			if b != a:
+				var s: Vector3 = p - (b.pos as Vector3)
+				s.y = 0
+				var sd := s.length()
+				if sd < 2.4 and sd > 0.01:
+					p += s / sd * (2.4 - sd) * dt * 1.2
+		var away := p - tp
+		away.y = 0
+		if away.length() < 5.0:
+			p += away.normalized() * 4.0 * dt
+		a.yaw = rotate_toward(a.yaw, atan2(-dir.x, -dir.z), dt * 3.0)
+		p += Vector3(-sin(a.yaw), 0, -cos(a.yaw)) * float(a.v) * dt
+		a.pos = world.ground(p.x, p.z)
+		node.fear = 0.7 if float(a.v) > 4.0 else 0.0
+		_apply(a, dt)
+		node.tick(dt, a.v, Vector3.INF)
 		if float(a.v) > 4.0:
 			runners += 1
 			dust_at += a.pos
