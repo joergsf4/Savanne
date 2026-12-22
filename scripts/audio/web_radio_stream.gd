@@ -62,7 +62,13 @@ const JS := """
 	}
 
 	async function run(j) {
-		const res = await fetch(j.url, {signal: j.ac.signal, credentials: 'omit', cache: 'no-store'});
+		const get = (u) => fetch(u, {signal: j.ac.signal, credentials: 'omit', cache: 'no-store'});
+		// Manche Icecast-Server leiten nur Safari auf ?_ic2=<Zeit> um, und das ohne CORS-Freigabe.
+		// Mit dem Zusatz gleich in der Adresse entfällt die Umleitung.
+		const res = await get(j.url).catch((e) => {
+			if (j.off) throw e;
+			return get(j.url + (j.url.includes('?') ? '&' : '?') + '_ic2=' + Date.now());
+		});
 		if (!res.ok) throw new Error('Antwort ' + res.status);
 		const rd = res.body.getReader();
 		let raw = new Uint8Array(0), frames = [], info = null, last = null, end = 0, next = 0;

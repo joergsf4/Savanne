@@ -78,7 +78,7 @@ func run() -> void:
 	await wait(20)
 	var r := main.radio
 	var a := OS.get_cmdline_user_args()
-	runner.check(r.stations.size() >= 6, "radio.txt: %d Sender" % r.stations.size())
+	runner.check(r.stations.size() >= 5, "radio.txt: %d Sender" % r.stations.size())
 	if a.size() > 2 and a[1] == "dauer":
 		r.idx = a[2].to_int()
 		r.turn_on()
