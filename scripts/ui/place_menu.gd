@@ -1,0 +1,128 @@
+class_name PlaceMenu
+extends Control
+## Fenster an jedem Ort: Aufträge, Tanken, Reparatur, Verbesserungen.
+
+signal closed
+
+var place: Dictionary
+var _v: VBoxContainer
+
+
+func setup(p: Dictionary) -> void:
+	place = p
+	_v = UiKit.window(self, 780.0)
+	_fill()
+
+
+func _fill() -> void:
+	for c in _v.get_children():
+		_v.remove_child(c)
+		c.queue_free()
+	var t := Game.truck
+	_v.add_child(UiKit.label("%s" % place.name, 32, UiKit.ACCENT))
+	_v.add_child(UiKit.label("%d Münzen   Ansehen %d" % [Game.money, Game.rep], 18))
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 28)
+	_v.add_child(cols)
+	var left := _column(cols, 540.0)
+	var right := _column(cols, 440.0)
+	left.add_child(UiKit.label("Schwarzes Brett", 22))
+	if Game.quests.active != null:
+		var task := Game.quests.task_at(place)
+		if task != "":
+			_wide(left, "%s\n%s" % [task, Game.quests.active.title], _task, 540.0)
+		left.add_child(UiKit.label("Erst den laufenden Auftrag beenden: %s" % Game.quests.active.title, 18))
+	else:
+		for q in Game.quests.offers_for(place):
+			_wide(left, "%s: %s\n%s\nLohn bis %d Münzen" % [QuestFactory.LABELS[q.kind], q.title, q.text, q.reward], _take.bind(q), 540.0)
+	right.add_child(UiKit.label("Versorgung", 22))
+	var garage: bool = place.kind == "garage"
+	var pumps: bool = garage or place.kind == "fuel"
+	var price := 1.0 if pumps else 1.5
+	var liters := minf(t.tank_size() - t.fuel, Game.money / price)
+	var full := t.tank_size() - t.fuel < 1.0
+	var fb := _wide(right, "Tank ist voll" if full else "Tanken: %d l für %d Münzen" % [int(liters), int(ceilf(liters * price))], _fuel.bind(liters, price))
+	fb.disabled = liters < 1.0
+	if not pumps:
+		right.add_child(UiKit.label("Diesel aus dem Kanister. An Zapfsäulen ist er ein Drittel billiger.", 15))
+	if Game.money < 10 and t.fuel < 12.0:
+		_wide(right, "Um einen Kanister bitten (15 l geschenkt)", _gift)
+	if garage or place.kind == "ranger":
+		var need := 100.0 - t.condition
+		var rate := 1.2 if garage else 1.8
+		var amt := minf(need, Game.money / rate)
+		var rb := _wide(right, "Auto ist in Ordnung" if need < 1.0 else "Reparieren: +%d %% für %d Münzen" % [int(amt), int(ceilf(amt * rate))], _repair.bind(amt, rate))
+		rb.disabled = amt < 1.0
+	if garage:
+		right.add_child(UiKit.label("Umbauten", 22))
+		for k: String in Game.UPGRADES:
+			var u: Dictionary = Game.UPGRADES[k]
+			var own := Game.has_upgrade(k)
+			var b := _wide(right, "%s, %s\n%s" % [u.name, "eingebaut" if own else "%d Münzen, ab Ansehen %d" % [u.cost, u.rep], u.text], _buy.bind(k))
+			b.disabled = own or Game.money < int(u.cost) or Game.rep < int(u.rep)
+	var go := UiKit.button("Weiterfahren", func() -> void: closed.emit())
+	_v.add_child(go)
+	if place.kind == "fuel" and Game.quests.task_at(place) == "" and not fb.disabled:
+		fb.grab_focus()
+	elif not UiKit.focus_first(left):
+		go.grab_focus()
+
+
+func _column(p: Node, w: float) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = w
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	return v
+
+
+func _wide(p: Node, text: String, f: Callable, w := 440.0) -> Button:
+	var b := UiKit.button(text, f)
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.custom_minimum_size.x = w
+	b.add_theme_font_size_override("font_size", 17)
+	p.add_child(b)
+	return b
+
+
+func _task() -> void:
+	if Game.quests.do_task():
+		closed.emit()
+
+
+func _take(q: Quest) -> void:
+	Game.quests.start(q)
+	closed.emit()
+
+
+func _fuel(l: float, price: float) -> void:
+	Game.money = maxi(Game.money - int(ceilf(l * price)), 0)
+	Game.truck.fuel += l
+	_fill()
+
+
+func _gift() -> void:
+	Game.truck.fuel += 15.0
+	_fill()
+
+
+func _repair(a: float, rate: float) -> void:
+	Game.money = maxi(Game.money - int(ceilf(a * rate)), 0)
+	Game.truck.condition = minf(Game.truck.condition + a, 100.0)
+	_fill()
+
+
+func _buy(k: String) -> void:
+	var u: Dictionary = Game.UPGRADES[k]
+	Game.money -= int(u.cost)
+	Game.upgrades.append(k)
+	if k == "rack":
+		Game.truck.add_child(TruckModel.rack())
+	Game.sfx("success")
+	_fill()
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		closed.emit()

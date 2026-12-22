@@ -1,0 +1,490 @@
+extends Node
+## Bildschirmfotos fester Ansichten (nicht headless starten).
+## -- shot <Zielordner> <Seed> [Name,Name...]
+
+var runner: Node
+var main: Main
+var out := "res://out/shots"
+var only := PackedStringArray()
+var view := Camera3D.new()
+
+
+func grab(n: String) -> void:
+	for i in 20:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, n])
+	print("   Bild ", n)
+
+
+func want(n: String) -> bool:
+	return only.is_empty() or n in only
+
+
+func at(p: Vector3, yaw := 0.0) -> void:
+	main.truck.reset_to(p, yaw)
+	Game.terrain.update_colliders(p)
+	main.cam.snap()
+	main.truck.in_gas = 0.0
+	for i in 60:
+		await get_tree().physics_frame
+
+
+func free_cam(p: Vector3, look: Vector3) -> void:
+	view.far = 4200
+	view.fov = 60
+	view.global_position = p
+	view.look_at(look)
+	view.make_current()
+
+
+func run() -> void:
+	var a := OS.get_cmdline_user_args()
+	if a.size() > 1:
+		out = a[1]
+	var sd := a[2].to_int() if a.size() > 2 else 3
+	if a.size() > 3:
+		only = a[3].split(",")
+	DirAccess.make_dir_recursive_absolute(out)
+	main = Main.new()
+	get_tree().root.add_child.call_deferred(main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if want("titel"):
+		await grab("titel")
+	Game.new_game(sd)
+	main.begin({})
+	await main.world_ready
+	add_child(view)
+	view.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var w := main.world
+	var hud_l: Hud = main.hud
+	if want("start"):
+		await get_tree().create_timer(2.0).timeout
+		await grab("start")
+	hud_l._banner = {}
+	if want("mittag"):
+		Game.clock = 12.0
+	if want("nachmittag"):
+		Game.clock = 16.5
+	if want("auto"):
+		var t := main.truck.global_transform
+		free_cam(t * Vector3(-4.2, 1.5, -4.2), t * Vector3(0, 0.6, 0))
+		await grab("auto")
+		free_cam(t * Vector3(4.2, 2.0, 4.6), t * Vector3(0, 0.6, 0))
+		await grab("auto_hinten")
+	if want("rack"):
+		var t := main.truck.global_transform
+		var rack := TruckModel.rack()
+		main.truck.add_child(rack)
+		free_cam(t * Vector3(-3.8, 2.4, 4.4), t * Vector3(0, 0.8, 0))
+		await grab("rack")
+		rack.queue_free()
+	if want("details"):
+		var t := main.truck.global_transform
+		for v: Array in [["front", Vector3(-1.5, 0.9, -4.1), Vector3(0, 0.55, -1.5)], ["seite", Vector3(-4.6, 0.9, 0.0), Vector3(0, 0.55, 0)], ["heck", Vector3(-1.9, 1.3, 4.6), Vector3(0, 0.6, 1.5)], ["rad", Vector3(1.9, 0.35, -2.3), Vector3(0.8, 0.1, -1.3)]]:
+			free_cam(t * (v[1] as Vector3), t * (v[2] as Vector3))
+			view.fov = 45
+			await grab("d_" + str(v[0]))
+	if want("cockpit"):
+		main.cam.make_current()
+		main.cam.mode = 2
+		main.truck.driver.visible = false
+		await grab("cockpit")
+		for v: Array in [["links", 1.25, 0.25], ["rechts", -1.0, 0.25], ["unten", -0.25, 0.75], ["hinten", 2.75, 0.2]]:
+			main.cam._yaw = v[1]
+			main.cam._pitch = v[2]
+			await grab("ck_" + str(v[0]))
+		main.cam._yaw = 0.0
+		main.cam._pitch = 0.0
+		Game.clock = 20.8
+		main.truck.lights = true
+		await grab("ck_nacht")
+		main.truck.lights = false
+		Game.clock = 9.0
+		main.truck.in_gas = 1.0
+		main.truck.in_steer = 0.5
+		for j in 260:
+			await get_tree().physics_frame
+		await grab("ck_fahrt")
+		main.truck.in_gas = 0.0
+		main.truck.in_steer = 0.0
+		main.cam.mode = 1
+		var tt := main.truck.global_transform
+		free_cam(tt * Vector3(3.0, 0.3, 2.6), tt * Vector3(0.8, 0.3, 1.3))
+		await grab("ck_radhaus")
+		main.cam.make_current()
+		main.cam.mode = 0
+	for k: String in ["village", "clinic", "garage", "ranger"]:
+		if want(k):
+			var p := w.place_of_kind(k)
+			await at(w.ground(p.pos.x, p.pos.z), 0.6)
+			free_cam(p.pos + Vector3(34, 20, 40), p.pos)
+			await grab(k)
+	if want("piste"):
+		main.cam.make_current()
+		var r: Dictionary = w.roads[0]
+		var i: int = r.pts.size() / 2
+		var q: Vector2 = r.pts[i]
+		var d: Vector2 = r.pts[i + 1] - r.pts[i - 1]
+		await at(w.ground(q.x, q.y), atan2(-d.x, -d.y))
+		main.truck.in_gas = 0.7
+		for j in 700:
+			await get_tree().physics_frame
+		await grab("piste")
+		main.truck.in_gas = 0.0
+	if want("weit"):
+		var p := w.places[0].pos as Vector3
+		free_cam(p + Vector3(120, 90, 160), p + Vector3(-300, 0, -500))
+		await grab("weit")
+	if want("fluss"):
+		var z := 100.0
+		var x := w._river_x[w.idx(0, z) / WorldGen.N]
+		free_cam(Vector3(x, w.height_at(x, z) + 7, z + 40), Vector3(x, w.height_at(x, z), z - 40))
+		await grab("fluss")
+	if want("see"):
+		var l: Dictionary = w.waters[0]
+		var p: Vector3 = l.pos
+		var r := float(l.r)
+		for h: float in [8.5, 17.6]:
+			Game.clock = h
+			var e := p + Vector3(r * 0.75, 0, r * 0.75)
+			e.y = maxf(w.height_at(e.x, e.z), l.level) + 2.6
+			free_cam(e, p + Vector3(-r * 0.6, 3, 0))
+			await grab("see_%d" % int(h))
+		Game.clock = 9.0
+	if want("furt"):
+		for r in w.roads:
+			var done := false
+			for i in range(3, r.pts.size() - 3):
+				var q: Vector2 = r.pts[i]
+				if w.river_dist(q.x, q.y) < 3.0:
+					var d: Vector2 = (r.pts[i + 2] - r.pts[i - 2]).normalized()
+					var s := q - d * 13.0
+					main.cam.make_current()
+					main.cam.mode = 0
+					await at(w.ground(s.x, s.y), atan2(-d.x, -d.y))
+					main.truck.in_gas = 0.8
+					for j in 230:
+						await get_tree().physics_frame
+					var t := main.truck.global_transform
+					free_cam(t * Vector3(-5.0, 1.6, -5.5), t * Vector3(0, 0.4, 0))
+					await grab("furt")
+					main.truck.in_gas = 0.0
+					done = true
+					break
+			if done:
+				break
+	if want("wasser"):
+		var p: Vector3 = w.waters[1].pos
+		free_cam(p + Vector3(38, 7, 30), p)
+		await grab("wasser")
+	var seen_w: Array[String] = []
+	if want("tiere"):
+		var seen: Array[String] = []
+		for h in Game.quests.herds:
+			if not h.kind in seen:
+				seen.append(h.kind)
+				var c := h.center()
+				await at(w.ground(c.x + 90, c.z + 60))
+				c = h.center()
+				var e := c + Vector3(16, 0, 14)
+				if h.kind == "rhino" and not h.animals.is_empty():
+					c = (h.animals[0].node as Node3D).global_position
+					e = c + Vector3(6, 0, 5)
+				e.y = w.height_at(e.x, e.z) + 4.0
+				free_cam(e, c + Vector3(0, 1, 0))
+				await grab("tier_" + h.kind)
+	if want("wild"):
+		for n in main.root.get_children():
+			if n is Wildlife and not (n as Wildlife).kind in seen_w and not (n as Wildlife).animals.is_empty():
+				var wl := n as Wildlife
+				seen_w.append(wl.kind)
+				var c: Vector3 = wl.animals[0].rest
+				var gap := 3.0 if wl.kind == "meerkat" else 8.0
+				await at(w.ground(c.x + 50, c.z + 50))
+				var e := c + Vector3(gap, 0, gap * 0.8)
+				e.y = maxf(w.height_at(e.x, e.z), w.water_level(e.x, e.z)) + (0.9 if wl.kind == "meerkat" else 2.2)
+				free_cam(e, c + Vector3(0, 0.4, 0))
+				await grab("wild_" + wl.kind)
+	if want("voegel"):
+		for n in main.root.get_children():
+			if n is Birds and not (n as Birds).kind in seen_w and not (n as Birds).flock.is_empty():
+				var bs := n as Birds
+				seen_w.append(bs.kind)
+				if bs.flying:
+					bs._left = 0.0
+				var c := bs._site
+				await at(w.ground(c.x + 70, c.z + 70))
+				for i in (1500 if bs.kind == "vulture" else 60):
+					await get_tree().physics_frame
+				c = bs._site
+				var gap: float = {"flamingo": 11.0, "roller": 2.6, "guinea": 4.5, "egret": 5.0}.get(bs.kind, 7.0)
+				var e := c + Vector3(gap, 0, gap * 0.7)
+				e.y = maxf(w.height_at(e.x, e.z), w.water_level(e.x, e.z)) + gap * 0.22 + 0.3
+				free_cam(e, c + Vector3(0, 0.4, 0))
+				await grab("v_%s_sitz" % bs.kind)
+				bs.scare(c + Vector3(gap, 0, gap))
+				for i in 130:
+					await get_tree().physics_frame
+				var mid := Vector3.ZERO
+				for b in bs.flock:
+					mid += (b.pos as Vector3) / bs.flock.size()
+				free_cam(e + Vector3(0, 1.0, 0), mid)
+				view.fov = clampf(1500.0 / e.distance_to(mid), 25.0, 60.0)
+				await grab("v_%s_flug" % bs.kind)
+	if want("flucht"):
+		for h in Game.quests.herds:
+			if h.kind in ["zebra", "elephant", "antelope", "ostrich", "wildebeest"] and not h.kind in seen_w:
+				seen_w.append(h.kind)
+				var c := h.center()
+				await at(w.ground(c.x + 45, c.z + 30), atan2(45.0, 30.0))
+				c = h.center()
+				var tr := main.truck
+				tr.linear_velocity = (c - tr.global_position).normalized() * 13.0
+				for i in 190:
+					tr.in_gas = 0.8
+					await get_tree().physics_frame
+				c = h.center()
+				var o := (c - tr.global_position).normalized()
+				var e := c + Vector3(-o.z, 0, o.x) * 17.0 + o * 7.0
+				e.y = w.height_at(e.x, e.z) + 2.6
+				free_cam(e, c + Vector3(0, 0.8, 0))
+				await grab("f_" + h.kind)
+	if want("tempo"):
+		for k: String in ["flamingo", "wildebeest"]:
+			var c := Vector3.INF
+			for n in main.root.get_children():
+				if n is Birds and (n as Birds).kind == k:
+					c = (n as Birds)._site
+				elif n is Herd and (n as Herd).kind == k:
+					c = (n as Herd).center()
+			await at(w.ground(c.x + 38, c.z + 5), PI * 0.5)
+			main.cam.make_current()
+			Engine.max_fps = 0
+			var t0 := Time.get_ticks_usec()
+			for i in 300:
+				await get_tree().process_frame
+			print("   Bild Tempo bei %s: %.0f Bilder/s" % [k, 3e8 / (Time.get_ticks_usec() - t0)])
+			await grab("t_" + k)
+	if want("dorftempo"):
+		for st in main._settlements:
+			if st.info.kind != "village":
+				continue
+			var c: Vector3 = st.info.pos
+			Game.clock = 10.0
+			var stand := main.free_place(w.ground(c.x + 4, c.z + 34), 0.0)
+			await at(stand)
+			free_cam(stand + Vector3(0, 4, 8), c + Vector3(0, 1, 0))
+			Engine.max_fps = 0
+			for r in 3:
+				var mode: String = ["mit Leben", "ohne Leben", "Abend"][r]
+				st.life.visible = r != 1
+				st.life.set_process(r != 1)
+				if r == 2:
+					Game.clock = 19.2
+				for i in 60:
+					await get_tree().process_frame
+				var t0 := Time.get_ticks_usec()
+				for i in 240:
+					await get_tree().process_frame
+				print("   Bild Tempo %s %s: %.0f Bilder/s" % [st.info.name, mode, 2.4e8 / (Time.get_ticks_usec() - t0)])
+				await grab("t_dorf%d" % r)
+			break
+	if want("dorf") or want("abendfeuer"):
+		var night := want("abendfeuer")
+		Game.clock = 19.2 if night else 10.0
+		var done := {}
+		for st in main._settlements:
+			var kd: String = st.info.kind
+			if done.get(kd, 0) >= (1 if kd != "village" or night else 2) or night and kd != "village":
+				continue
+			done[kd] = int(done.get(kd, 0)) + 1
+			var n: String = "%s%d" % [kd, done[kd]]
+			var c: Vector3 = st.info.pos
+			await at(w.ground(c.x + 2, c.z + 62))
+			var l := st.life
+			for i in 700:
+				await get_tree().physics_frame
+			print("      %s: %d Leute, Tore %d" % [n, l.folk.size(), l.goals])
+			free_cam(c + Vector3(24, 15, 30), c)
+			await grab("o_%s_ueber" % n)
+			var spots := {"fussball": l._pitch, "seil": l._rope_at, "fangen": l._tag, "brunnen": st.well, "bus": l._tour}
+			if night:
+				spots = {"feuer": l._fire}
+			for p in l.folk:
+				var act: String = (p.f as Figure).act
+				if p.job == "tour" and (p.f as Figure).sp.role == "tourist":
+					spots["touristen"] = p.pos
+				elif act in ["pound", "hoe", "stir", "hang", "weave", "talk", "feed", "hammer", "sit"] and not night:
+					spots[act] = p.pos
+				elif (p.f as Figure).on_head != "":
+					spots["last"] = p.pos
+			for k: String in spots:
+				var q: Vector3 = spots[k]
+				if q == Vector3.INF:
+					continue
+				var gap := 9.0 if k in ["fussball", "fangen", "bus", "touristen", "feuer"] else 4.6
+				var best := Vector3.ZERO
+				for i in 12:
+					var e := q + Vector3(cos(i * 0.52), 0, sin(i * 0.52)) * gap
+					if st.clearance(e) > 1.5:
+						best = e
+						if i > 3:
+							break
+				best.y = w.height_at(best.x, best.z) + gap * 0.24 + 0.7
+				free_cam(best, q + Vector3(0, 0.7, 0))
+				await grab("o_%s_%s" % [n, k])
+	if want("haenger"):
+		var hp: Vector3 = w.place_of_kind("village").pos
+		for g: String in ["hay", "planks", "tank", "bricks", "goats"]:
+			await at(w.ground(hp.x + 14, hp.z + 22), 0.6)
+			main.truck.attach_trailer(g, 400.0)
+			var tl := main.truck.trailer
+			for i in 120:
+				await get_tree().physics_frame
+			var t := tl.global_transform
+			free_cam(t * Vector3(-4.6, 2.2, 3.4), t * Vector3(0, 0.6, -0.8))
+			await grab("h_" + g)
+			if g == "hay":
+				main.cam.make_current()
+				main.cam.snap()
+				await grab("h_spiel")
+				free_cam(t * Vector3(-2.6, 0.9, -2.4), t * Vector3(0, 0.3, -1.9))
+				await grab("h_kupplung")
+			main.truck.detach_trailer()
+			tl.queue_free()
+	if want("jaeger"):
+		Game.clock = 10.0
+		var lp: Vector3 = w.random_spot(RandomNumberGenerator.new(), w.places[0].pos, 150.0, 400.0, 0.08).pos
+		var camp := Camp.new()
+		main.root.add_child(camp)
+		camp.setup(w, 5)
+		camp.place(lp)
+		await at(w.ground(lp.x + 11, lp.z + 9), 0.9)
+		main.truck.show_crew(2)
+		for i in 200:
+			await get_tree().physics_frame
+		free_cam(w.ground(lp.x + 7, lp.z + 8) + Vector3(0, 3.0, 0), lp + Vector3(0, 0.8, 0))
+		await grab("j_lager")
+		camp.surrender()
+		var pals: Array[Person] = []
+		for i in 2:
+			var pr := Person.new()
+			main.root.add_child(pr)
+			pr.setup(3 + i * 4, "ranger")
+			pr.global_position = w.ground(lp.x + 7, lp.z + 3 + i * 2)
+			pr.walk_to(lp + Vector3(2.6, 0, 1.5 + i))
+			pals.append(pr)
+		for i in 330:
+			await get_tree().physics_frame
+		await grab("j_haende")
+		free_cam(w.ground(lp.x + 170, lp.z + 60) + Vector3(0, 3.0, 0), lp + Vector3(0, 14, 0))
+		await grab("j_rauch")
+		var t := main.truck.global_transform
+		free_cam(t * Vector3(3.6, 1.6, -2.6), t * Vector3(0, 0.8, 0.2))
+		await grab("j_auto")
+		var r: PackedVector2Array = w.roads[0].pts
+		var mid := r.size() / 2
+		var car := PoacherCar.new()
+		main.root.add_child(car)
+		car.setup(w, r, w.ground(r[mid].x, r[mid].y), 5)
+		await at(car.global_transform * Vector3(0, 0, 13), car._yaw)
+		car.run = true
+		for i in 60:
+			await get_tree().physics_frame
+		t = car.global_transform
+		free_cam(t * Vector3(-4.0, 2.0, -4.5), t * Vector3(0, 0.8, 0))
+		await grab("j_wagen")
+		free_cam(t * Vector3(-3.5, 3.0, 24.0), t * Vector3(0, 0.8, 0))
+		await grab("j_jagd")
+		car.surrender()
+		for i in 60:
+			await get_tree().physics_frame
+		t = car.global_transform
+		free_cam(t * Vector3(-4.0, 2.0, -4.5), t * Vector3(0, 0.8, 0))
+		await grab("j_halt")
+	if want("abend"):
+		main.cam.make_current()
+		Game.clock = 17.7
+		await at(w.ground(w.places[0].pos.x, w.places[0].pos.z), 1.6)
+		await grab("abend")
+	if want("nacht"):
+		main.cam.make_current()
+		Game.clock = 21.5
+		main.truck.lights = true
+		var p := w.place_of_kind("village")
+		await at(w.ground(p.pos.x, p.pos.z), 0.6)
+		await grab("nacht")
+		main.truck.lights = false
+		Game.clock = 9.0
+	if want("karte"):
+		main.cam.make_current()
+		main.toggle_map()
+		await grab("karte")
+		main.toggle_map()
+	if want("tanke"):
+		var p := w.nearest_fuel(w.places[1].pos)
+		for pl in w.places:
+			if pl.kind == "fuel":
+				p = pl
+		Game.clock = 9.0
+		var st := main._start_pose(p)
+		await at(st.origin, st.basis.get_euler().y)
+		main.truck.fuel = 8.0
+		main.truck.condition = 62.0
+		main.cam.make_current()
+		await grab("tanke_hud")
+		var c: Vector3 = p.pos
+		var best := c + Vector3(26, 7, 26)
+		free_cam(best, c)
+		await grab("tanke")
+	if want("tagebuch"):
+		main.cam.make_current()
+		Game.visited.assign([0, 1])
+		var qa := Game.quests.offers_for(w.places[1])[0]
+		Game.quests.start(qa)
+		Game.quests._finish()
+		Game.quests.start(Game.quests.offers_for(w.places[0])[0])
+		Game.quests.abandon()
+		Game.quests.start(Game.quests.offers_for(w.places[0])[0])
+		Game.quests._advance()
+		main.hud._banner = {}
+		main.open_journal()
+		await grab("tagebuch")
+		var js := main._overlay as JournalView
+		js.rows[1].pressed.emit()
+		await grab("tagebuch_neu")
+		js.rows[-1].grab_focus()
+		await grab("tagebuch_alt")
+		main._close_overlay()
+		await grab("hud_auftrag")
+	if want("brett"):
+		main.open_place(w.places[0])
+		await grab("brett")
+		main._close_overlay()
+	if want("hilfe"):
+		main.open_pause()
+		(main._overlay as GameMenu)._help()
+		await grab("hilfe")
+		main._close_overlay()
+	if want("pause"):
+		main.open_pause()
+		await grab("pause")
+		main._close_overlay()
+	if want("winde"):
+		main.cam.make_current()
+		var q := Game.quests.factory.make("winch", w.places[0], 0)
+		Game.quests.start(q)
+		var p: Vector3 = q.entities[0].pos
+		var y: float = q.entities[0].yaw
+		var f := Vector3(-sin(y), 0, -cos(y))
+		var s := p - f * 14.0
+		await at(w.ground(s.x, s.z), y)
+		main.truck.winch.candidate = main.truck.winch.find_candidate()
+		main.truck.winch.toggle()
+		main.truck.winch.in_reel = 1.0
+		for j in 300:
+			await get_tree().physics_frame
+		await grab("winde")
+	Game.playing = false

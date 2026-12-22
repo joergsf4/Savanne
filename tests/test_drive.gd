@@ -1,0 +1,239 @@
+extends Node
+## Fahrphysik auf ebenen und geneigten Testflächen.
+
+var runner: Node
+var truck: Truck
+var ground: StaticBody3D
+
+
+func ticks(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func setup(surface: int, slope_deg := 0.0) -> void:
+	if truck != null:
+		truck.queue_free()
+		ground.queue_free()
+		await ticks(2)
+	ground = StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(400, 2, 1600)
+	cs.shape = b
+	cs.position.y = -1
+	ground.add_child(cs)
+	add_child(ground)
+	ground.rotation.x = deg_to_rad(slope_deg)
+	truck = Truck.new()
+	truck.surface_override = surface
+	add_child(truck)
+	Game.truck = truck
+	truck.global_transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(slope_deg)), Vector3(0, 0.5, 0))
+	await ticks(1)
+
+
+func input(g := 0.0, b := 0.0, s := 0.0, h := 0.0) -> void:
+	truck.in_gas = g
+	truck.in_brake = b
+	truck.in_steer = s
+	truck.in_hand = h
+
+
+## Teile: stand, shake, hill, turn. Ohne Angabe laufen alle nacheinander.
+func run() -> void:
+	var a := OS.get_cmdline_user_args()
+	for part: String in ["stand", "shake", "hill", "turn", "trailer"]:
+		if a.size() < 2 or a[1] == part:
+			await call("_" + part)
+
+
+func _stand() -> void:
+	await setup(WorldGen.Surf.ROAD)
+	input()
+	await ticks(480)
+	var p := truck.global_position
+	var vmax := 0.0
+	for i in 600:
+		await ticks(1)
+		vmax = maxf(vmax, truck.linear_velocity.length())
+	runner.check(vmax < 0.01 and p.distance_to(truck.global_position) < 0.005, "Stand ruhig: v %.4f m/s, Weg %.4f m, Höhe %.3f" % [vmax, p.distance_to(truck.global_position), truck.global_position.y])
+
+	for s: int in [WorldGen.Surf.ROAD, WorldGen.Surf.GRASS, WorldGen.Surf.SAND, WorldGen.Surf.MUD]:
+		await setup(s)
+		input()
+		await ticks(240)
+		input(1.0)
+		var t60 := -1.0
+		var sh := 0.0
+		for i in 120 * 30:
+			await ticks(1)
+			if i > 1200:
+				sh = maxf(sh, truck.shake)
+			if t60 < 0.0 and truck.speed_kmh() > 60.0:
+				t60 = i / 120.0
+		var v := truck.speed_kmh()
+		var z := truck.global_position.z
+		input(0.0, 1.0)
+		var n := 0
+		while truck.linear_velocity.length() > 0.3 and n < 2400:
+			await ticks(1)
+			n += 1
+		print("   ", WorldGen.Surf.keys()[s], ": 0-60 in %.1f s, nach 30 s %.0f km/h, Gang %d, Bremsweg %.0f m, max. Rütteln %.1f, aufrecht %.2f, Diesel %.2f" % [t60, v, truck.dt_train.gear, absf(z - truck.global_position.z), sh, truck.global_basis.y.y, truck.fuel])
+		if s == WorldGen.Surf.ROAD:
+			runner.check(t60 > 4.0 and t60 < 16.0, "Beschleunigung glaubwürdig")
+			runner.check(v > 85.0 and v < 160.0, "Tempo glaubwürdig")
+		runner.check(truck.global_basis.y.y > 0.98, "bleibt aufrecht")
+
+
+func _shake() -> void:
+	# Rütteln bei gleichmäßigem Tempo: Grundlage für die Frachtgrenzen
+	for s: int in [WorldGen.Surf.ROAD, WorldGen.Surf.TRACK, WorldGen.Surf.GRASS]:
+		for kmh: float in [15.0, 30.0, 50.0, 70.0]:
+			await setup(s)
+			var sum := 0.0
+			for i in 2400:
+				input(clampf((kmh - truck.speed_kmh()) * 0.15, 0.0, 1.0))
+				await ticks(1)
+				if i >= 1200:
+					sum += truck.shake / 1200.0
+			print("   Rütteln %s bei %d km/h: %.2f m/s² (ist %d), Zustand %.0f" % [WorldGen.Surf.keys()[s], kmh, sum, truck.speed_kmh(), truck.condition])
+
+
+func _hill() -> void:
+	# Steigungen
+	for m: Array in [[Drivetrain.Mode.H2, 0, 22.0, false], [Drivetrain.Mode.L4, 2, 22.0, true], [Drivetrain.Mode.L4, 2, 27.0, true], [Drivetrain.Mode.H4, 1, 15.0, true]]:
+		await setup(WorldGen.Surf.EARTH, m[2])
+		truck.dt_train.mode = m[0] as Drivetrain.Mode
+		truck.dt_train.lock = m[1]
+		input(0, 0, 0, 1)
+		await ticks(240)
+		var y := truck.global_position.y
+		await ticks(360)
+		var creep := absf(truck.global_position.y - y)
+		y = truck.global_position.y
+		# Am Haftlimit hilft wenig Gas mehr als viel
+		input(0.5 if m[2] > 25.0 else 0.75)
+		for i in 10:
+			await ticks(120)
+			if m[2] == 27.0:
+				print("      t=%d v=%.1f Gang %d %d/min Schlupf %.1f" % [i + 1, truck.forward_speed(), truck.dt_train.gear, truck.dt_train.rpm(), truck.avg_slip])
+		var up := truck.global_position.y - y
+		runner.check((up > 6.0) == m[3], "%.0f Grad in %s: %.1f m Höhengewinn in 10 s, Halten %.3f m" % [m[2], truck.dt_train.mode_name(), up, creep])
+
+	# Bergab mit Motorbremse in 4L
+	await setup(WorldGen.Surf.EARTH, -18.0)
+	truck.dt_train.mode = Drivetrain.Mode.L4
+	truck.dt_train.auto = false
+	input(0.2)
+	await ticks(240)
+	input()
+	await ticks(1200)
+	runner.check(truck.speed_kmh() < 22.0, "Motorbremse bergab in 4L: %.1f km/h" % truck.speed_kmh())
+
+
+func _turn() -> void:
+	# Kurven
+	for kmh: float in [30.0, 60.0, 80.0]:
+		await setup(WorldGen.Surf.ROAD)
+		for i in 2400:
+			input(clampf((kmh - truck.speed_kmh()) * 0.2, 0, 1))
+			await ticks(1)
+		var roll := 0.0
+		var yaw := truck.global_basis.z
+		var turned := 0.0
+		for i in 480:
+			input(clampf((kmh - truck.speed_kmh()) * 0.2, 0, 1), 0.0, 1.0)
+			await ticks(1)
+			roll = maxf(roll, rad_to_deg(acos(clampf(truck.global_basis.y.y, -1, 1))))
+			turned += truck.angular_velocity.y / 120.0
+		runner.check(roll < 14.0 and turned < -0.5, "Volllenkung bei %.0f km/h: Neigung %.1f Grad, Drehung %.0f Grad in 4 s" % [kmh, roll, rad_to_deg(turned)])
+
+	# Rückwärts
+	await setup(WorldGen.Surf.ROAD)
+	await ticks(120)
+	input(0, 0.6)
+	await ticks(480)
+	runner.check(truck.forward_speed() < -2.0, "Rückwärts: %.1f km/h" % (truck.forward_speed() * 3.6))
+
+	# Winde: Baumstamm heranziehen
+	await setup(WorldGen.Surf.EARTH)
+	var qm := QuestManager.new()
+	var log_b := qm._body({"kind": "log", "label": "Baumstamm"})
+	add_child(log_b)
+	log_b.global_position = Vector3(0, 0.6, -18)
+	input(0, 0, 0, 1)
+	await ticks(240)
+	truck.winch.attach({"body": log_b, "pos": log_b.global_position, "name": "x"})
+	truck.winch.in_reel = 1.0
+	var st := log_b.global_position
+	var tp := truck.global_position
+	var mx := 0.0
+	for i in 2400:
+		await ticks(1)
+		mx = maxf(mx, truck.winch.tension)
+	runner.check(st.distance_to(log_b.global_position) > 5.0, "Winde zieht Stamm %.1f m, Auto rutscht %.2f m, Zug max %.0f N" % [st.distance_to(log_b.global_position), tp.distance_to(truck.global_position), mx])
+	runner.check(mx <= truck.winch.max_force() + 1.0, "Zuglimit eingehalten")
+	# Eigenbergung aus Schlamm
+	log_b.queue_free()
+	await setup(WorldGen.Surf.MUD)
+	truck.dt_train.mode = Drivetrain.Mode.H2
+	await ticks(240)
+	truck.winch.attach({"body": null, "pos": Vector3(0, 0.6, -25), "name": "Baum"})
+	truck.winch.in_reel = 1.0
+	input(0.15)
+	tp = truck.global_position
+	await ticks(2400)
+	runner.check(tp.distance_to(truck.global_position) > 6.0, "Eigenbergung: %.1f m" % tp.distance_to(truck.global_position))
+	qm.free()
+
+
+func _trailer() -> void:
+	for m: Array in [["goats", 220.0], ["bricks", 850.0]]:
+		await setup(WorldGen.Surf.ROAD)
+		input()
+		await ticks(200)
+		truck.attach_trailer(m[0], m[1])
+		var tl := truck.trailer
+		await ticks(240)
+		var p := tl.global_position
+		await ticks(240)
+		runner.check(p.distance_to(tl.global_position) < 0.02 and tl.linear_velocity.length() < 0.03, "%s: Gespann steht ruhig (%.4f m)" % [m[0], p.distance_to(tl.global_position)])
+		var worst := 0.0
+		var lean := 1.0
+		for i in 1400:
+			input(clampf((45.0 - truck.speed_kmh()) * 0.12, 0.0, 1.0))
+			await ticks(1)
+			worst = maxf(worst, tl.gap())
+			lean = minf(lean, tl.global_basis.y.y)
+		runner.check(truck.speed_kmh() > 40.0 and absf(tl.global_position.x - truck.global_position.x) < 1.0, "%s: läuft bei %.0f km/h gerade hinterher (Versatz %.2f m, Rütteln %.2f)" % [m[0], truck.speed_kmh(), tl.global_position.x - truck.global_position.x, tl.shake])
+		for i in 480:
+			input(clampf((32.0 - truck.speed_kmh()) * 0.12, 0.0, 1.0), 0.0, sin(i * 0.02) * 0.8)
+			await ticks(1)
+			worst = maxf(worst, tl.gap())
+			lean = minf(lean, tl.global_basis.y.y)
+		runner.check(lean > 0.93 and worst < 0.12, "%s: Slalom ohne Kippen (Neigung %.0f Grad, Spiel in der Kupplung %.3f m)" % [m[0], rad_to_deg(acos(lean)), worst])
+		var z := truck.global_position
+		var v := truck.speed_kmh()
+		input(0.0, 1.0)
+		for i in 900:
+			await ticks(1)
+			if truck.speed_kmh() < 0.5:
+				break
+		runner.check(z.distance_to(truck.global_position) < 22.0, "%s: Bremsweg aus %.0f km/h %.1f m" % [m[0], v, z.distance_to(truck.global_position)])
+		input()
+		await ticks(60)
+		# Rückwärts mit Einschlag: darf nicht ins Auto drehen
+		input(0.0, 0.6, 0.7)
+		var yaw := 0.0
+		for i in 900:
+			await ticks(1)
+			yaw = maxf(yaw, absf((-truck.global_basis.z).angle_to(-tl.global_basis.z)))
+			worst = maxf(worst, tl.gap())
+		runner.check(yaw < 1.45 and worst < 0.15 and tl.global_basis.y.y > 0.9, "%s: rückwärts eingeknickt bis %.0f Grad, Spiel %.3f m" % [m[0], rad_to_deg(yaw), worst])
+		# Umsetzen: das Gelenk muss am neuen Ort sauber sitzen
+		truck.reset_to(truck.global_position + Vector3(30, 0.3, 20), 1.2)
+		await ticks(240)
+		runner.check(tl.gap() < 0.02, "%s: nach dem Umsetzen Spiel %.3f m" % [m[0], tl.gap()])
+		truck.detach_trailer()
+		tl.queue_free()

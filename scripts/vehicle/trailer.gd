@@ -1,0 +1,316 @@
+class_name Trailer
+extends RigidBody3D
+## Einachsanhänger: eigene Federung und Reifen, hängt an einem Kugelgelenk am Truck.
+## Der Nullpunkt liegt auf Höhe der Radnaben, vorne ist -Z.
+
+const HITCH := Vector3(0, 0.20, 2.34)      ## Kupplung am Truck
+const TONGUE := Vector3(0, 0.20, -2.05)    ## Kupplung am Anhänger
+const EMPTY := 340.0
+const DROOP := 0.14
+const BUMP := 0.13
+const MAX_YAW := 1.15                      ## ab hier drückt die Deichsel dagegen
+
+var truck: Truck
+var kind := ""
+var shake := 0.0
+var wheels: Array[TruckWheel] = []
+var joint := PinJoint3D.new()
+var _spring := 20000.0
+var _damp := 2000.0
+var _vis: Array[Node3D] = []
+var _query := PhysicsRayQueryParameters3D.new()
+var _prev_v := Vector3.ZERO
+var _accel := Vector3.ZERO
+var _warm := 0
+
+
+func setup(t: Truck, k: String, load_mass: float) -> void:
+	truck = t
+	kind = k
+	mass = EMPTY + load_mass
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, lerpf(0.12, 0.42, clampf(load_mass / mass, 0.0, 1.0)), -0.12)
+	inertia = Vector3(0.75, 0.90, 0.42) * mass
+	_spring = mass * 9.81 * 0.5 / 0.10
+	_damp = 2.0 * sqrt(_spring * mass * 0.5) * 0.32
+	can_sleep = false
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = 0.0
+	angular_damp = 0.25
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.35
+	physics_material_override = pm
+	var b := BoxShape3D.new()
+	b.size = Vector3(1.50, 0.62, 2.50)
+	var cs := CollisionShape3D.new()
+	cs.shape = b
+	cs.position = Vector3(0, 0.58, 0.05)
+	add_child(cs)
+	for sx: float in [-1.0, 1.0]:
+		var w := TruckWheel.new()
+		w.side = sx
+		w.pos = Vector3(sx * 0.90, 0, 0)
+		w.inertia = 1.3
+		wheels.append(w)
+		var piv := Node3D.new()
+		piv.add_child(TruckModel.wheel(TruckWheel.R))
+		piv.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(piv)
+		_vis.append(piv)
+	_build()
+	_query.exclude = [get_rid(), truck.get_rid()]
+	add_collision_exception_with(truck)
+
+
+## Anhänger hinter das Auto stellen und einhängen.
+func hook_up() -> void:
+	# Immer ein frisches Gelenk: ein altes behielte seinen früheren Ankerpunkt
+	if joint.is_inside_tree():
+		joint.get_parent().remove_child(joint)
+	joint.free()
+	joint = PinJoint3D.new()
+	var tt := truck.global_transform
+	var t := _free_pose(tt)
+	global_transform = t
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, t)
+	linear_velocity = truck.linear_velocity
+	angular_velocity = Vector3.ZERO
+	_prev_v = linear_velocity
+	_warm = 0
+	for w in wheels:
+		w.omega = 0.0
+		w.zx = 0.0
+		w.zy = 0.0
+		w.hub = -0.08
+	get_parent().add_child(joint)
+	joint.global_position = tt * HITCH
+	joint.node_a = joint.get_path_to(truck)
+	joint.node_b = joint.get_path_to(self)
+	reset_physics_interpolation()
+
+
+## Gerade hinter dem Auto oder, falls dort etwas steht, schräg daran vorbei.
+func _free_pose(tt: Transform3D) -> Transform3D:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(2.0, 0.6, 2.6)
+	q.shape = b
+	q.exclude = [get_rid(), truck.get_rid()]
+	var space := get_world_3d().direct_space_state
+	for a: float in [0.0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]:
+		var bs := Basis(Vector3.UP, a)
+		var t := tt * Transform3D(bs, HITCH - bs * TONGUE)
+		q.transform = t * Transform3D(Basis.IDENTITY, Vector3(0, 0.65, 0.05))
+		if space.intersect_shape(q, 1).is_empty():
+			return t
+	return tt * Transform3D(Basis.IDENTITY, HITCH - TONGUE)
+
+
+func unhook() -> void:
+	joint.queue_free()
+	freeze = true
+	truck = null
+	add_to_group("leftover")
+
+
+func tipped() -> bool:
+	return global_basis.y.y < 0.35
+
+
+## Abstand der beiden Kupplungshälften, für Tests
+func gap() -> float:
+	return (truck.global_transform * HITCH).distance_to(global_transform * TONGUE)
+
+
+func _physics_process(dt: float) -> void:
+	if truck == null or not is_instance_valid(truck):
+		return
+	var up := global_basis.y
+	var space := get_world_3d().direct_space_state
+	var com := global_transform * center_of_mass
+	for w in wheels:
+		_suspension(w, space, up, dt)
+		w.fx = 0.0
+		w.fy = 0.0
+		# Auflaufbremse: bremst mit dem Zugwagen mit
+		w.brake = truck.wheels[2].brake * 0.45
+		if w.contact:
+			var sp: Array = Truck.SURF[w.surface]
+			w.right = (-global_basis.z).cross(w.normal).normalized()
+			w.fwd = w.normal.cross(w.right).normalized()
+			var v := linear_velocity + angular_velocity.cross(w.point - com)
+			w.vx = v.dot(w.fwd)
+			w.vy = v.dot(w.right)
+			w.mu = sp[0]
+			w.roll_res = w.load_n * (float(sp[1]) * 0.8) * TruckWheel.R
+	var h := dt / Truck.SUBSTEPS
+	for s in Truck.SUBSTEPS:
+		for w in wheels:
+			var f := w.tyre(h)
+			w.fx += f.x / Truck.SUBSTEPS
+			w.fy += f.y / Truck.SUBSTEPS
+			w.omega -= f.x * TruckWheel.R * h / w.inertia
+			w.omega = move_toward(w.omega, 0.0, (w.brake + w.roll_res) * h / w.inertia)
+	for w in wheels:
+		if w.contact:
+			apply_force(w.normal * w.load_n + w.fwd * w.fx + w.right * w.fy, w.point - global_position)
+		w.angle = fmod(w.angle + w.omega * dt, TAU)
+	_limit_yaw()
+	_warm += 1
+	var a := (linear_velocity - _prev_v) / dt
+	_prev_v = linear_velocity
+	_accel = _accel.lerp(a, 1.0 - exp(-dt / 0.05))
+	shake = lerpf(shake, _accel.length(), 1.0 - exp(-dt / 0.6)) if _warm > 120 else 0.0
+
+
+## Verhindert, dass sich der Anhänger beim Rangieren ins Auto dreht.
+func _limit_yaw() -> void:
+	var up := truck.global_basis.y
+	var yaw := (-truck.global_basis.z).signed_angle_to(-global_basis.z, up)
+	if absf(yaw) > MAX_YAW and not tipped():
+		var rate := (angular_velocity - truck.angular_velocity).dot(up)
+		var m := clampf(-(yaw - signf(yaw) * MAX_YAW) * 60000.0 - rate * 6000.0, -16000.0, 16000.0)
+		apply_torque(up * m)
+		truck.apply_torque(-up * m)
+
+
+func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, dt: float) -> void:
+	var hubw := global_transform * w.pos
+	var best := -INF
+	var was := w.contact
+	w.contact = false
+	for o: float in [0.0, 0.26, -0.26]:
+		var drop := sqrt(TruckWheel.R * TruckWheel.R - o * o)
+		var top := hubw - global_basis.z * o + up * 0.45
+		_query.from = top
+		_query.to = top - up * (0.45 + DROOP + drop)
+		var hit := space.intersect_ray(_query)
+		if hit.is_empty():
+			continue
+		var c := drop + 0.45 - (hit.position as Vector3).distance_to(top)
+		if c > best:
+			best = c
+			w.contact = true
+			w.point = hit.position
+			w.normal = hit.normal
+	if not w.contact:
+		w.hub = move_toward(w.hub, -DROOP, dt * 2.5)
+		w.comp = w.hub
+		w.load_n = 0.0
+		return
+	if w.normal.dot(up) < 0.35:
+		w.normal = (w.normal + up).normalized()
+	w.surface = truck._surface(w.point)
+	var sp: Array = Truck.SURF[w.surface]
+	var target := best + truck._rough.get_noise_2d(w.point.x, w.point.z) * float(sp[2]) - float(sp[3]) * 0.4
+	if not was:
+		w.hub = maxf(w.hub, minf(target, 0.0) - 0.04)
+	var prev := w.hub
+	w.hub = maxf(lerpf(w.hub, target, 1.0 - exp(-dt / 0.016)), -DROOP)
+	w.comp = w.hub
+	var vel := (w.hub - prev) / dt
+	var f := _spring * maxf(w.comp + 0.10, 0.0) + clampf(vel * _damp, -mass * 3.0, mass * 3.0)
+	if w.comp > BUMP:
+		f += (w.comp - BUMP) * _spring * 6.0
+	w.load_n = clampf(f, 0.0, mass * 60.0)
+
+
+func _process(dt: float) -> void:
+	for i in _vis.size():
+		var w := wheels[i]
+		_vis[i].position = _vis[i].position.lerp(w.pos + Vector3(0, clampf(w.comp, -DROOP, BUMP + 0.03), 0), 1.0 - exp(-dt * 40.0))
+		(_vis[i].get_child(0) as Node3D).rotation.x = -w.angle
+
+
+# --- Aussehen -----------------------------------------------------------------
+
+func _build() -> void:
+	var p := TruckModel._kit()
+	var t := TruckModel._kit()
+	var m := TruckModel._kit()
+	var c := TruckModel._kit()
+	var wood := TruckModel.WOOD.lightened(0.12)
+	# Rahmen, Deichsel, Kupplung, Stützrad
+	t.box(Vector3(0, 0.27, 0.05), Vector3(1.10, 0.07, 2.46), TruckModel.BLACK)
+	t.cyl(Vector3(-0.90, 0, 0), Vector3(0.90, 0, 0), 0.035, 0.035, TruckModel.BLACK, 8)
+	for sx: float in [-1.0, 1.0]:
+		t.tube([Vector3(sx * 0.55, 0.27, -1.15), Vector3(0, 0.22, -1.90)] as Array[Vector3], 0.035, TruckModel.BLACK, 6)
+		t.box(Vector3(sx * 0.62, 0.14, 0), Vector3(0.06, 0.22, 0.75), TruckModel.TRIM)
+		# Kotflügel
+		var pr: Array[Vector3] = []
+		for i in 9:
+			var a := PI * i / 8.0
+			pr.append(Vector3(0, sin(a) * 0.52, -cos(a) * 0.52))
+		for i in 8:
+			for s: float in [1.0, -1.0]:
+				var o := (pr[i] + pr[i + 1]).normalized() * s
+				p.quad_n(pr[i] * (1.0 + 0.01 * s) + Vector3(sx * 0.765, 0, 0), pr[i + 1] * (1.0 + 0.01 * s) + Vector3(sx * 0.765, 0, 0), pr[i + 1] * (1.0 + 0.01 * s) + Vector3(sx * 1.05, 0, 0), pr[i] * (1.0 + 0.01 * s) + Vector3(sx * 1.05, 0, 0), TruckModel.PAINT if s > 0.0 else TruckModel.BLACK, o)
+		# Bordwände mit Holzlatten und Pfosten
+		for i in 3:
+			c.box(Vector3(sx * 0.73, 0.42 + i * 0.145, 0.05), Vector3(0.028, 0.125, 2.46), wood.darkened(0.06 * (i % 2)))
+		for z: float in [-1.12, -0.35, 0.45, 1.22]:
+			p.box(Vector3(sx * 0.755, 0.56, z), Vector3(0.035, 0.50, 0.06), TruckModel.PAINT)
+		m.box(Vector3(sx * 0.60, 0.32, 1.30), Vector3(0.12, 0.05, 0.02), TruckModel.CHROME)
+		t.bevel(Vector3(sx * 0.60, 0.40, 1.305), Vector3(0.17, 0.09, 0.03), 0.008, TruckModel.BLACK)
+		c.box(Vector3(sx * 0.63, 0.40, 1.322), Vector3(0.09, 0.065, 0.006), Color(0.80, 0.08, 0.05))
+		c.box(Vector3(sx * 0.56, 0.40, 1.322), Vector3(0.04, 0.065, 0.006), Color(0.95, 0.52, 0.10))
+	for z: float in [-1.17, 1.27]:
+		for i in 3:
+			c.box(Vector3(0, 0.42 + i * 0.145, z), Vector3(1.46, 0.125, 0.028), wood.darkened(0.06 * ((i + 1) % 2)))
+	c.box(Vector3(0, 0.325, 0.05), Vector3(1.44, 0.035, 2.42), wood.darkened(0.2))
+	m.cyl(TONGUE + Vector3(0, 0.02, 0.16), TONGUE + Vector3(0, 0.02, -0.03), 0.045, 0.055, TruckModel.STEEL, 10)
+	m.cyl(Vector3(0.12, 0.50, -1.55), Vector3(0.12, 0.10, -1.55), 0.025, 0.025, TruckModel.STEEL, 8)
+	t.cyl(Vector3(0.09, 0.08, -1.55), Vector3(0.15, 0.08, -1.55), 0.075, 0.075, TruckModel.BLACK, 12)
+	p.box(Vector3(0, 0.52, 1.292), Vector3(0.40, 0.09, 0.012), TruckModel.CREAM)
+	TruckModel._text(t, "CT 060", Vector3(0, 0.52, 1.300), 0.0115, TruckModel.BLACK, false)
+	_cargo(c, t, m)
+	add_child(TruckModel._mesh(p, TruckModel.mat("paint")))
+	add_child(TruckModel._mesh(t, TruckModel.mat("trim")))
+	add_child(TruckModel._mesh(m, TruckModel.mat("metal")))
+	add_child(TruckModel._mesh(c, TruckModel.mat("cloth")))
+
+
+func _cargo(c: MeshKit, t: MeshKit, m: MeshKit) -> void:
+	match kind:
+		"hay":
+			var hay := Color(0.86, 0.70, 0.32)
+			for i in 9:
+				var y := 0.52 + 0.36 * (i / 4) if i < 8 else 1.22
+				var q := Vector3(-0.34 + 0.68 * (i % 2), y, -0.52 + 1.16 * ((i / 2) % 2)) if i < 8 else Vector3(0, y, 0.05)
+				c.bevel(q, Vector3(0.64, 0.34, 1.08), 0.03, hay.lightened(0.05 * (i % 3)))
+				for z: float in [-0.28, 0.28]:
+					c.box(q + Vector3(0, 0, z), Vector3(0.65, 0.35, 0.018), Color(0.62, 0.36, 0.18))
+		"planks":
+			for i in 15:
+				c.box(Vector3(-0.50 + 0.25 * (i % 5), 0.40 + 0.085 * (i / 5), 0.10 + 0.05 * (i % 3)), Vector3(0.22, 0.07, 2.7), TruckModel.WOOD.lightened(0.18 + 0.05 * (i % 4)))
+			for z: float in [-0.7, 0.8]:
+				t.box(Vector3(0, 0.625, z), Vector3(1.36, 0.02, 0.07), TruckModel.ORANGE)
+		"tank":
+			m.cyl(Vector3(0, 0.86, -1.02), Vector3(0, 0.86, 1.10), 0.50, 0.50, Color(0.62, 0.70, 0.74), 18)
+			for z: float in [-0.7, 0.05, 0.8]:
+				t.ring(Vector3(0, 0.86, z), Vector3.BACK, 0.505, 0.018, TruckModel.TRIM, 20, 5)
+			m.cyl(Vector3(0, 1.34, 0.05), Vector3(0, 1.44, 0.05), 0.17, 0.17, TruckModel.STEEL, 14)
+			c.box(Vector3(0, 0.90, 1.106), Vector3(0.34, 0.34, 0.01), Color(0.20, 0.46, 0.66))
+			for sx: float in [-0.42, 0.42]:
+				c.box(Vector3(sx, 0.42, 0.05), Vector3(0.14, 0.16, 2.1), TruckModel.WOOD)
+		"bricks":
+			for i in 24:
+				var q := Vector3(-0.45 + 0.30 * (i % 4), 0.45 + 0.20 * (i / 12), -0.65 + 0.62 * ((i / 4) % 3))
+				c.box(q, Vector3(0.28, 0.18, 0.58), Color(0.72, 0.36, 0.24).lightened(0.04 * ((i * 5) % 4)))
+		"goats":
+			for sx: float in [-0.73, 0.73]:
+				for y: float in [0.90, 1.08]:
+					c.box(Vector3(sx, y, 0.05), Vector3(0.03, 0.05, 2.46), TruckModel.WOOD)
+				for z: float in [-1.12, 0.05, 1.22]:
+					c.box(Vector3(sx, 0.95, z), Vector3(0.05, 0.36, 0.05), TruckModel.WOOD)
+			for z: float in [-1.15, 1.25]:
+				for y: float in [0.90, 1.08]:
+					c.box(Vector3(0, y, z), Vector3(1.46, 0.05, 0.03), TruckModel.WOOD)
+			for i in 4:
+				var g := Models.animal("goat")
+				g.position = Vector3(-0.33 + 0.66 * (i % 2), 0.34, -0.60 + 1.15 * (i / 2))
+				g.rotation.y = [0.3, 2.8, -0.4, 3.4][i]
+				g.run_alone(i * 5 + 1)
+				add_child(g)

@@ -1,0 +1,110 @@
+class_name UiKit
+extends RefCounted
+## Gemeinsames Aussehen aller Fenster.
+
+const INK := Color(0.20, 0.13, 0.08)
+const PAPER := Color(0.96, 0.90, 0.77)
+const ACCENT := Color(0.80, 0.36, 0.16)
+const GREEN := Color(0.30, 0.50, 0.28)
+const GOLD := Color(1.0, 0.76, 0.30)
+
+
+static func style(c: Color, radius := 10, pad := 12, border := Color.TRANSPARENT) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.set_corner_radius_all(radius)
+	s.set_content_margin_all(pad)
+	if border.a > 0.0:
+		s.set_border_width_all(3)
+		s.border_color = border
+	return s
+
+
+static func theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 20
+	t.set_color("font_color", "Label", INK)
+	t.set_stylebox("panel", "PanelContainer", style(PAPER, 16, 26, INK.lightened(0.2)))
+	t.set_stylebox("normal", "Button", style(Color(0.88, 0.79, 0.61), 8, 10))
+	t.set_stylebox("hover", "Button", style(Color(0.93, 0.80, 0.55), 8, 10))
+	t.set_stylebox("pressed", "Button", style(ACCENT.darkened(0.15), 8, 10))
+	t.set_stylebox("focus", "Button", style(Color.TRANSPARENT, 8, 10, ACCENT))
+	t.set_stylebox("disabled", "Button", style(Color(0.88, 0.82, 0.70, 0.5), 8, 10))
+	for s: String in ["font_color", "font_hover_color", "font_focus_color"]:
+		t.set_color(s, "Button", INK)
+	t.set_color("font_pressed_color", "Button", PAPER)
+	t.set_color("font_disabled_color", "Button", Color(INK, 0.42))
+	t.set_stylebox("normal", "LineEdit", style(Color.WHITE, 8, 10))
+	t.set_stylebox("focus", "LineEdit", style(Color.TRANSPARENT, 8, 10, ACCENT))
+	t.set_color("font_color", "LineEdit", INK)
+	return t
+
+
+static func label(text: String, size := 20, col := INK) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+static func button(text: String, f: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.pressed.connect(func() -> void:
+		Game.sfx("click")
+		f.call())
+	return b
+
+
+## Abgedunkelter Hintergrund mit zentriertem Fenster; gibt die Inhaltsspalte zurück.
+static func window(root: Control, width: float, dim := 0.45) -> VBoxContainer:
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.theme = theme()
+	var bg := ColorRect.new()
+	bg.color = Color(0.10, 0.06, 0.03, dim)
+	root.add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var cc := CenterContainer.new()
+	root.add_child(cc)
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var p := PanelContainer.new()
+	p.custom_minimum_size.x = width
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	return v
+
+
+static func focus_first(n: Node) -> bool:
+	for c in n.get_children():
+		if c is Button and not (c as Button).disabled and (c as Button).visible:
+			(c as Button).grab_focus()
+			return true
+		if focus_first(c):
+			return true
+	return false
+
+
+static func dist(m: float) -> String:
+	return "%d m" % int(m) if m < 1000.0 else ("%.1f km" % (m / 1000.0)).replace(".", ",")
+
+
+## Zapfsäule, h = halbe Höhe
+static func draw_pump(ci: CanvasItem, c: Vector2, h: float, col: Color) -> void:
+	var o := c + Vector2(-h * 0.22, 0)
+	ci.draw_rect(Rect2(o + Vector2(-h * 0.55, -h), Vector2(h * 1.1, h * 0.28)), col)
+	ci.draw_rect(Rect2(o + Vector2(-h * 0.55, -h * 0.74), Vector2(h * 0.22, h * 0.52)), col)
+	ci.draw_rect(Rect2(o + Vector2(h * 0.33, -h * 0.74), Vector2(h * 0.22, h * 0.52)), col)
+	ci.draw_rect(Rect2(o + Vector2(-h * 0.55, -h * 0.24), Vector2(h * 1.1, h * 1.0)), col)
+	ci.draw_rect(Rect2(o + Vector2(-h * 0.75, h * 0.76), Vector2(h * 1.5, h * 0.24)), col)
+	ci.draw_polyline(PackedVector2Array([o + Vector2(h * 0.55, 0), o + Vector2(h * 0.82, 0.05 * h), o + Vector2(h * 0.86, h * 0.48), o + Vector2(h * 1.12, h * 0.48), o + Vector2(h * 1.14, -h * 0.42), o + Vector2(h * 0.82, -h * 0.78)]), col, maxf(h * 0.15, 1.2), true)
+
+
+static func draw_wrench(ci: CanvasItem, c: Vector2, h: float, col: Color) -> void:
+	var d := Vector2(0.707, -0.707)
+	ci.draw_line(c - d * h * 0.85, c + d * h * 0.35, col, h * 0.36, true)
+	ci.draw_arc(c + d * h * 0.62, h * 0.36, -PI * 0.25 + 0.75, TAU - PI * 0.25 - 0.75, 20, col, h * 0.30, true)

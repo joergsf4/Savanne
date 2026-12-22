@@ -1,0 +1,9 @@
+# Sender des Autoradios: Name | Frequenz | Adresse
+# Nur MP3-Ströme (kein AAC, kein HLS). Zeilen mit # werden übersprungen.
+# Die Frequenzen sind für die Anzeige im Spiel gewählt.
+Radio Maisha       |  88.4 | https://radiomaisha-atunwadigital.streamguys1.com/radiomaisha
+TBC Taifa          |  92.1 | https://a4.asurahosting.com:8210/radio.mp3
+KiZaZi Radio       |  95.6 | https://a4.asurahosting.com:8430/radio.mp3
+East Africa Radio  |  98.3 | https://eatv.radioca.st/stream
+Radio Kaya         | 101.7 | http://usa9-vn.mixstream.net:8084/;
+RFI Kiswahili      | 105.2 | https://rfienswahili64k.ice.infomaniak.ch/rfienswahili-64.mp3

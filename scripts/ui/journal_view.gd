@@ -1,0 +1,215 @@
+class_name JournalView
+extends Control
+## Tagebuch: links alle Aufträge mit Status, rechts die Einzelheiten.
+
+signal closed
+
+const STATES := {
+	"active": ["Läuft", Color(0.80, 0.36, 0.16)],
+	"open": ["Offen", Color(0.24, 0.40, 0.58)],
+	"done": ["Erledigt", Color(0.25, 0.48, 0.24)],
+	"late": ["Verspätet erledigt", Color(0.62, 0.45, 0.10)],
+	"aborted": ["Abgebrochen", Color(0.62, 0.18, 0.12)],
+}
+const LEFT := 470.0
+const RIGHT := 590.0
+const HEIGHT := 590.0
+
+var rows: Array[Button] = []
+var take: Button               ## Annehmen-Knopf der offenen Seite
+var _page: VBoxContainer
+var _scroll: ScrollContainer
+
+
+func setup() -> void:
+	var v := UiKit.window(self, 1120.0, 0.55)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var t := UiKit.label("Tagebuch", 34, UiKit.ACCENT)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	var sum := UiKit.label("Tag %d     %d erledigt     Ansehen %d     %d Münzen" % [Game.day, Game.done_count, Game.rep, Game.money], 18)
+	sum.autowrap_mode = TextServer.AUTOWRAP_OFF
+	head.add_child(sum)
+	var book := HBoxContainer.new()
+	book.add_theme_constant_override("separation", 16)
+	v.add_child(book)
+	var list := _pane(book, LEFT)
+	var fold := ColorRect.new()
+	fold.color = Color(UiKit.INK, 0.22)
+	fold.custom_minimum_size.x = 2
+	book.add_child(fold)
+	_page = _pane(book, RIGHT)
+	_page.add_theme_constant_override("separation", 9)
+	_scroll = _page.get_parent() as ScrollContainer
+	_fill(list)
+	v.add_child(UiKit.label("Hoch / runter: Auftrag wählen     %s Öffnen und annehmen     %s Schließen" % (["[A]", "[B]"] if Game.using_pad else ["[Enter]", Game.glyph("journal")]), 15, Color(UiKit.INK, 0.65)))
+	if not rows.is_empty():
+		rows[0].grab_focus()
+
+
+func _pane(p: Node, w: float) -> VBoxContainer:
+	var s := ScrollContainer.new()
+	s.custom_minimum_size = Vector2(w, HEIGHT)
+	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	s.follow_focus = true
+	p.add_child(s)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 6)
+	s.add_child(v)
+	return v
+
+
+func _fill(list: VBoxContainer) -> void:
+	var qm := Game.quests
+	list.add_child(UiKit.label("Laufender Auftrag", 19))
+	if qm.active != null:
+		_row(list, _from_quest(qm.active, "active"))
+	else:
+		list.add_child(UiKit.label("Gerade keiner. Such dir unten einen aus.", 16, Color(UiKit.INK, 0.65)))
+	list.add_child(UiKit.label("Offen an bekannten Orten", 19))
+	var here := Game.truck.global_position
+	var ids := Game.visited.duplicate()
+	ids.sort_custom(func(a: int, b: int) -> bool: return WorldGen.flat_dist(Game.world.places[a].pos, here) < WorldGen.flat_dist(Game.world.places[b].pos, here))
+	var n := 0
+	for id: int in ids:
+		for q in qm.offers_for(Game.world.places[id]):
+			_row(list, _from_quest(q, "open"))
+			n += 1
+	if n == 0:
+		list.add_child(UiKit.label("Besuche einen Ort, um seine Aufträge zu kennen.", 16, Color(UiKit.INK, 0.65)))
+	list.add_child(UiKit.label("Vergangene Aufträge", 19))
+	if Game.journal.is_empty():
+		list.add_child(UiKit.label("Noch keine Einträge.", 16, Color(UiKit.INK, 0.65)))
+	for i in range(Game.journal.size() - 1, -1, -1):
+		_row(list, Game.journal[i])
+
+
+func _from_quest(q: Quest, st: String) -> Dictionary:
+	return {"state": st, "kind": q.kind, "title": q.title, "text": q.text, "place": Game.world.places[q.place].name, "reward": q.reward, "q": q}
+
+
+func _row(list: VBoxContainer, e: Dictionary) -> void:
+	var b := UiKit.button("", func() -> void:
+		_show(e)
+		if take != null:
+			take.grab_focus())
+	b.custom_minimum_size = Vector2(LEFT - 14.0, 54)
+	b.focus_entered.connect(_show.bind(e))
+	b.set_meta("entry", e)
+	var st: Array = STATES[e.state]
+	b.draw.connect(func() -> void:
+		var f := ThemeDB.fallback_font
+		mark(b, Vector2(26, 27), 10.0, e.state)
+		b.draw_string(f, Vector2(48, 23), e.title, HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, 17, UiKit.INK)
+		b.draw_string(f, Vector2(48, 43), "%s,  %s,  %s" % [st[0], QuestFactory.LABELS[e.kind], e.place], HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, 14, st[1]))
+	list.add_child(b)
+	rows.append(b)
+
+
+## Statuszeichen: Pfeil, Kreis, Haken oder Kreuz
+static func mark(ci: CanvasItem, c: Vector2, r: float, st: String) -> void:
+	var col: Color = STATES[st][1]
+	if st == "open":
+		ci.draw_arc(c, r - 1.0, 0, TAU, 32, col, 2.4, true)
+		return
+	ci.draw_circle(c, r, col, true, -1.0, true)
+	var k := r * 0.45
+	match st:
+		"active":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-k * 0.7, -k), c + Vector2(k * 1.1, 0), c + Vector2(-k * 0.7, k)]), UiKit.PAPER)
+		"aborted":
+			ci.draw_line(c + Vector2(-k, -k), c + Vector2(k, k), UiKit.PAPER, 2.4, true)
+			ci.draw_line(c + Vector2(k, -k), c + Vector2(-k, k), UiKit.PAPER, 2.4, true)
+		_:
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-k * 1.1, 0), c + Vector2(-k * 0.2, k * 0.9), c + Vector2(k * 1.2, -k * 0.9)]), UiKit.PAPER, 2.4, true)
+
+
+func _show(e: Dictionary) -> void:
+	for c in _page.get_children():
+		_page.remove_child(c)
+		c.queue_free()
+	take = null
+	_scroll.scroll_vertical = 0
+	var st: Array = STATES[e.state]
+	_page.add_child(UiKit.label(e.title, 26, UiKit.ACCENT))
+	_page.add_child(UiKit.label("%s   Auftrag aus: %s" % [QuestFactory.LABELS[e.kind], e.place], 16, Color(UiKit.INK, 0.7)))
+	_page.add_child(UiKit.label("Status: %s" % st[0], 20, st[1]))
+	_page.add_child(UiKit.label(e.text, 18))
+	if e.has("q"):
+		_live(e.q as Quest, e.state == "active")
+	else:
+		_past(e)
+
+
+func _live(q: Quest, running: bool) -> void:
+	_page.add_child(UiKit.label("Aufgaben", 20))
+	for i in q.steps.size():
+		_task(q.steps[i].text, "done" if running and i < q.idx else ("active" if running and i == q.idx else "open"))
+	if running:
+		var p := Game.quests.target_pos()
+		if p != Vector3.INF:
+			_page.add_child(UiKit.label("Entfernung zum Ziel: %s" % UiKit.dist(WorldGen.flat_dist(p, Game.truck.global_position)), 18))
+		if q.late:
+			_page.add_child(UiKit.label("Die Zeit ist abgelaufen, Hilfe wird aber noch gebraucht.", 18, STATES.aborted[1]))
+		elif q.time_left >= 0.0:
+			_page.add_child(UiKit.label("Zeit übrig: %d:%02d" % [int(q.time_left) / 60, int(q.time_left) % 60], 18))
+		if not q.cargo.is_empty():
+			_page.add_child(UiKit.label("An Bord: %s (%d %%)" % [q.cargo.name, int(float(q.cargo.q) * 100.0)], 18))
+	else:
+		var pl: Dictionary = Game.world.places[q.place]
+		_page.add_child(UiKit.label("Auftraggeber: %s, %s entfernt" % [pl.name, UiKit.dist(WorldGen.flat_dist(pl.pos, Game.truck.global_position))], 18))
+	_page.add_child(UiKit.label("Lohn: bis %d Münzen, Ansehen +%d" % [q.reward, q.rep], 18))
+	if not running:
+		var busy := Game.quests.active != null
+		take = UiKit.button("Auftrag annehmen" if not busy else "Stattdessen diesen annehmen (laufenden abbrechen, Ansehen -2)", _take.bind(q))
+		take.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_page.add_child(take)
+
+
+func _take(q: Quest) -> void:
+	if Game.quests.active != null:
+		Game.quests.abandon()
+	Game.quests.start(q)
+	closed.emit()
+
+
+func _past(e: Dictionary) -> void:
+	_page.add_child(UiKit.label("Aufgaben", 20))
+	var tasks: Array = e.tasks
+	for i in tasks.size():
+		_task(tasks[i], "done" if e.state != "aborted" or i < int(e.idx) else "aborted")
+	_page.add_child(UiKit.label("Tag %d, %02d:%02d Uhr" % [e.day, int(e.clock), int(fmod(float(e.clock), 1.0) * 60.0)], 18))
+	if e.state == "aborted":
+		_page.add_child(UiKit.label("Ansehen -2", 18))
+	else:
+		_page.add_child(UiKit.label("Lohn: %d von %d Münzen" % [e.pay, e.reward], 18))
+		if float(e.quality) < 0.995:
+			_page.add_child(UiKit.label("Zustand bei der Ankunft: %d %%" % int(float(e.quality) * 100.0), 18))
+		_page.add_child(UiKit.label("„%s“" % e.thanks, 18, UiKit.ACCENT))
+
+
+func _task(text: String, st: String) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var m := Control.new()
+	m.custom_minimum_size = Vector2(24, 24)
+	m.draw.connect(func() -> void: mark(m, Vector2(12, 13), 8.5, st))
+	h.add_child(m)
+	var l := UiKit.label(text, 18, UiKit.INK if st == "active" else Color(UiKit.INK, 0.72))
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	_page.add_child(h)
+
+
+func _process(dt: float) -> void:
+	var a := Input.get_axis("cam_up", "cam_down")
+	if absf(a) > 0.2:
+		_scroll.scroll_vertical += int(a * dt * 700.0)
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed("journal") or e.is_action_pressed("ui_cancel") or e.is_action_pressed("pause"):
+		get_viewport().set_input_as_handled()
+		closed.emit()
