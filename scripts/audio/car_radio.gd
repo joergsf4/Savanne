@@ -276,7 +276,9 @@ func _sound(dt: float) -> void:
 	_play.volume_db = linear_to_db(1.0 - (1.0 - signal_q) * 0.45 * wob)
 	if _st is WebRadioStream:
 		# Der Ton läuft am Mischer von Godot vorbei, also dessen Pegel mitnehmen
-		(_st as WebRadioStream).sound(db_to_linear(AudioServer.get_bus_volume_db(_bus) + _play.volume_db + AudioServer.get_bus_volume_db(0)), _low.cutoff_hz)
+		# und den Regler doppelt zählen, damit jede Stufe deutlich zu hören ist.
+		var knob := linear_to_db(maxf(float(Game.settings.get("radio_volume", 0.8)), 0.0001))
+		(_st as WebRadioStream).sound(db_to_linear(AudioServer.get_bus_volume_db(_bus) + knob + _play.volume_db + AudioServer.get_bus_volume_db(0)), _low.cutoff_hz)
 	_hiss.volume_db = lerpf(_hiss.volume_db, linear_to_db(maxf(hiss, 0.0001)), k)
 	_hiss.pitch_scale = 1.0 + (absf(dial - float(stations[idx].mhz)) * 0.05 if state == TUNING else 0.0)
 	if not _hiss.playing:
