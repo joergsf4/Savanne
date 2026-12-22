@@ -34,6 +34,8 @@ var _title := ""
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if OS.has_feature("web"):
+		WebRadioStream.prepare()
 	stations = read_list(FileAccess.get_file_as_string(LIST))
 	for i in stations.size():
 		if stations[i].name == Game.settings.get("radio_station", ""):
@@ -95,9 +97,6 @@ func info() -> String:
 
 
 func turn_on() -> void:
-	if OS.has_feature("web"):
-		Game.toast("Radioempfang gibt es nur in der Desktop-Version")
-		return
 	if stations.is_empty():
 		Game.toast("In radio.txt steht kein Sender")
 		return
@@ -142,7 +141,7 @@ func _drop() -> void:
 
 func _connect() -> void:
 	_drop()
-	_st = RadioStream.new()
+	_st = WebRadioStream.new() if OS.has_feature("web") else RadioStream.new()
 	_st.start(stations[idx].url)
 	_t = 0.0
 	state = WAITING
@@ -169,7 +168,8 @@ func _process(dt: float) -> void:
 				dial = stations[idx].mhz
 				_connect()
 		WAITING:
-			if _st.seconds() > PREBUFFER:
+			var web := _st as WebRadioStream
+			if web.on_air() if web != null else _st.seconds() > PREBUFFER:
 				_begin()
 			elif not _st.busy():
 				state = LOST
@@ -206,6 +206,11 @@ func _buttons(dt: float) -> void:
 
 
 func _begin() -> void:
+	if _st is WebRadioStream:
+		state = PLAYING
+		_retry = 3.0
+		shown = maxf(shown, 5.0)
+		return
 	var g := AudioStreamGenerator.new()
 	g.mix_rate_mode = AudioStreamGenerator.MIX_RATE_CUSTOM
 	g.mix_rate = _st.rate
@@ -220,6 +225,13 @@ func _begin() -> void:
 
 
 func _feed() -> void:
+	var web := _st as WebRadioStream
+	if web != null:
+		if not web.on_air():
+			underruns += 1
+			_t = 0.0
+			state = WAITING if web.busy() else LOST
+		return
 	var n := _pb.get_frames_available()
 	if n > 0:
 		var d := _st.take(n)
@@ -262,6 +274,9 @@ func _sound(dt: float) -> void:
 	elif state == WAITING:
 		hiss = 0.035
 	_play.volume_db = linear_to_db(1.0 - (1.0 - signal_q) * 0.45 * wob)
+	if _st is WebRadioStream:
+		# Der Ton läuft am Mischer von Godot vorbei, also dessen Pegel mitnehmen
+		(_st as WebRadioStream).sound(db_to_linear(AudioServer.get_bus_volume_db(_bus) + _play.volume_db + AudioServer.get_bus_volume_db(0)), _low.cutoff_hz)
 	_hiss.volume_db = lerpf(_hiss.volume_db, linear_to_db(maxf(hiss, 0.0001)), k)
 	_hiss.pitch_scale = 1.0 + (absf(dial - float(stations[idx].mhz)) * 0.05 if state == TUNING else 0.0)
 	if not _hiss.playing:
@@ -275,11 +290,15 @@ func _noise() -> AudioStreamWAV:
 	var b := PackedByteArray()
 	b.resize(n * 2)
 	var crack := 0.0
+	# Im Browser wirken die Filter des Mischers nicht, dort ist das Rauschen gleich gedämpft
+	var soft := 0.4 if OS.has_feature("web") else 1.0
+	var v := 0.0
 	for i in n:
 		if rng.randf() < 0.0006:
 			crack = rng.randf_range(-1.0, 1.0)
 		crack *= 0.90
-		b.encode_s16(i * 2, int(clampf(rng.randf_range(-0.45, 0.45) + crack * 0.8, -1.0, 1.0) * 30000.0))
+		v = lerpf(v, clampf(rng.randf_range(-0.45, 0.45) + crack * 0.8, -1.0, 1.0), soft)
+		b.encode_s16(i * 2, int(v * 30000.0))
 	var s := AudioStreamWAV.new()
 	s.format = AudioStreamWAV.FORMAT_16_BITS
 	s.mix_rate = AudioKit.RATE

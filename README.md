@@ -2,7 +2,7 @@
 
 **Im Browser spielen: https://joergsf4.github.io/Savanne/**
 
-Am besten Chrome, Edge oder Firefox auf einem Rechner, mit Tastatur oder Gamepad (einmal eine Taste drücken, damit der Browser es erkennt). Der erste Aufruf lädt rund 10 MB. Der Spielstand bleibt im Browser. Gegenüber der Desktop-Version fehlen das Autoradio und einige Lichteffekte.
+Am besten Chrome, Edge oder Firefox auf einem Rechner, mit Tastatur oder Gamepad (einmal eine Taste drücken, damit der Browser es erkennt). Der erste Aufruf lädt rund 10 MB. Der Spielstand bleibt im Browser. Gegenüber der Desktop-Version fehlen einige Lichteffekte, und das Autoradio zeigt keine Liedtitel. Die Seite ist für Suchmaschinen gesperrt (`noindex`, steht in `export_presets.cfg`).
 
 Low-Poly-Spiel für Godot 4.7: Mit dem Geländewagen durch eine prozedural erzeugte afrikanische Savanne fahren, liefern, bergen und helfen.
 
@@ -30,7 +30,7 @@ Wer den Titel ein paar Sekunden in Ruhe lässt, bekommt die Savanne vorgeführt:
 - Anhänger: Auto mit Platz hinter dem Heck abstellen und **A** halten. Mit Anhänger früher bremsen, weit ausholen und langsam rückwärts fahren. Kippt er um, stellt das Aufrichten das ganze Gespann wieder hin.
 - Wildhüter: Aufträge an der Rangerstation. Zwei Wildhüter fahren mit, das Ziel ist ein Lager (leise anfahren, Rauch beachten), ein flüchtender Wagen (dranbleiben, nicht rammen) oder eine Straßensperre (rechtzeitig da sein). Geschossen wird nicht.
 - Abholen und Abgeben: Ein gelber Ring mit Pfeil zeigt die Stelle. Im Ring genügt [A]; von weiter weg geht es im Ort auch über das Ortsmenü.
-- Autoradio: echte Livesender aus Kenia und Tansania. Es ist bei jedem Start aus und verbindet sich erst nach dem Einschalten; dabei sieht der Sender wie bei jedem Webradio die IP-Adresse. Weit weg von Orten rauscht es. Ohne Internet läuft das Spiel normal weiter. Sender stehen in `radio.txt` (nur MP3) und lassen sich dort ergänzen. Wer das Spiel veröffentlicht, braucht vorher die Erlaubnis der Sender.
+- Autoradio: echte Livesender aus Kenia und Tansania. Es ist bei jedem Start aus und verbindet sich erst nach dem Einschalten; dabei sieht der Sender wie bei jedem Webradio die IP-Adresse. Weit weg von Orten rauscht es. Ohne Internet läuft das Spiel normal weiter. Sender stehen in `radio.txt` (nur MP3) und lassen sich dort ergänzen; für die Browser-Version muss ein Sender außerdem HTTPS und den Zugriff fremder Seiten (CORS) erlauben. Wer das Spiel veröffentlicht, braucht vorher die Erlaubnis der Sender.
 - Dörfer: Tagsüber wird Hirse gestampft, gekocht, Wasser geholt, geerntet, verkauft, gefegt und geschwatzt. Kinder spielen Fußball, Fangen und Seilspringen und kommen winkend angelaufen, wenn der Wagen langsam vorbeikommt. In manchen Orten hält ein Safaribus mit Touristen, die alles fotografieren, auch den Wagen. Ab etwa 17:40 Uhr trifft sich das Dorf am Feuer, nach 21:30 Uhr schläft es. Wer im Weg steht, springt zur Seite.
 - Tiere: Löwen, Nashörner, Elefanten, Zebras, Gnus und viele mehr leben in der Steppe, Flusspferde, Krokodile und Flamingos am Wasser. Sie grasen, ruhen und heben den Kopf, wenn der Wagen kommt. Wer schnell heranfährt, jagt die ganze Herde auf; wer schleicht, kommt nah heran. Kuhreiher, Kronenkraniche, Perlhühner, Gabelracken, Geier und Flamingos fliegen auf und landen ein Stück weiter.
 - Pisten queren den Fluss an flachen Furten. Tieferes Wasser bremst stark.
