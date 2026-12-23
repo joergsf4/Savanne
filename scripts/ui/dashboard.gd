@@ -14,6 +14,7 @@ var rope := Gauge.new(50.0)
 var _lamps := Control.new()
 var _lamp_state: Array = []
 var _font: Font
+var _touch := false            ## kleine Anzeige: nur die wichtigen Zahlen, dafür groß
 
 
 func _ready() -> void:
@@ -79,20 +80,25 @@ func _process(dt: float) -> void:
 func _update(k: float) -> void:
 	if truck == null:
 		return
+	if _touch != Game.touch:
+		_touch = Game.touch
+		_lamps.visible = not _touch      # zeigen dort schon die Knöpfe
+		for g: Gauge in [speed, rev, fuel, state, rope]:
+			g.queue_redraw()
 	var d := truck.dt_train
 	var v := absf(truck.forward_speed()) * 3.6
 	speed.value = lerpf(speed.value, v, k)
-	speed.set_lines([[str(int(round(v))), 0.40, 32, CREAM], ["%06d km" % int(truck.odometer / 1000.0), 0.70, 13, Color(CREAM, 0.7)]])
+	speed.set_lines([[str(int(round(v))), 0.46, 46, CREAM]] if _touch else [[str(int(round(v))), 0.40, 32, CREAM], ["%06d km" % int(truck.odometer / 1000.0), 0.70, 13, Color(CREAM, 0.7)]])
 	rev.value = lerpf(rev.value, d.rpm() if d.running else 0.0, k)
-	rev.set_lines([[d.gear_name(), 0.40, 32, UiKit.GOLD], ["Auto" if d.auto else "Hand", 0.72, 13, Color(CREAM, 0.75)]])
+	rev.set_lines([[d.gear_name(), 0.44, 44, UiKit.GOLD]] if _touch else [[d.gear_name(), 0.40, 32, UiKit.GOLD], ["Auto" if d.auto else "Hand", 0.72, 13, Color(CREAM, 0.75)]])
 	var f := truck.fuel / truck.tank_size()
 	var low := f < LOW_FUEL
 	fuel.value = lerpf(fuel.value, f, k * 0.4 if k < 1.0 else 1.0)
 	fuel.warn = low and (truck.fuel <= 0.0 or Time.get_ticks_msec() % 1000 < 600)
-	fuel.set_lines([["%d l" % int(ceilf(truck.fuel)), 0.36, 17, Gauge.RED.lightened(0.25) if low else CREAM], ["ca. %d km" % roundi(truck.fuel_range()), 0.65, 12, Color(CREAM, 0.7)]])
+	fuel.set_lines([["%d l" % int(ceilf(truck.fuel)), 0.46, 25, Gauge.RED.lightened(0.25) if low else CREAM]] if _touch else [["%d l" % int(ceilf(truck.fuel)), 0.36, 17, Gauge.RED.lightened(0.25) if low else CREAM], ["ca. %d km" % roundi(truck.fuel_range()), 0.65, 12, Color(CREAM, 0.7)]])
 	state.value = lerpf(state.value, truck.condition, k * 0.4 if k < 1.0 else 1.0)
 	state.warn = truck.condition < 35.0
-	state.set_lines([["%d %%" % int(truck.condition), 0.48, 14, Gauge.RED.lightened(0.25) if state.warn else CREAM]])
+	state.set_lines([["%d %%" % int(truck.condition), 0.48, 21 if _touch else 14, Gauge.RED.lightened(0.25) if state.warn else CREAM]])
 	var w := truck.winch
 	rope.visible = w.attached
 	if w.attached:
@@ -103,7 +109,7 @@ func _update(k: float) -> void:
 			rope.red_b = 1.0
 			rope.queue_redraw()
 		rope.value = lerpf(rope.value, t, k)
-		rope.set_lines([["%.1f t" % t, 0.34, 15, CREAM], ["%.0f m Seil" % w.length, 0.62, 12, Color(CREAM, 0.7)]])
+		rope.set_lines([["%.1f t" % t, 0.42, 24, CREAM]] if _touch else [["%.1f t" % t, 0.34, 15, CREAM], ["%.0f m Seil" % w.length, 0.62, 12, Color(CREAM, 0.7)]])
 	else:
 		rope.value = 0.0
 	for g: Gauge in [speed, rev, fuel, state, rope]:

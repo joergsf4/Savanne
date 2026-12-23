@@ -20,10 +20,22 @@ static func style(c: Color, radius := 10, pad := 12, border := Color.TRANSPARENT
 	return s
 
 
+## Schriftgröße für diesen Bildschirm; Überschriften sind schon groß genug.
+static func fs(n: int) -> int:
+	return roundi(n * Game.text_scale) if n <= 22 else maxi(n, roundi(22 * Game.text_scale))
+
+
+## Größte Schrift bis n, mit der s in die Breite w passt
+static func fit(s: String, n: int, w: float) -> int:
+	while n > 11 and ThemeDB.fallback_font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, n).x > w:
+		n -= 1
+	return n
+
+
 static func theme() -> Theme:
 	var t := Theme.new()
-	t.default_font_size = 20
-	var pad := 14 if Game.touch else 10
+	t.default_font_size = fs(20)
+	var pad := 11 if Game.touch else 10
 	t.set_color("font_color", "Label", INK)
 	t.set_stylebox("panel", "PanelContainer", style(PAPER, 16, 26, INK.lightened(0.2)))
 	t.set_stylebox("normal", "Button", style(Color(0.88, 0.79, 0.61), 8, pad))
@@ -44,7 +56,7 @@ static func theme() -> Theme:
 static func label(text: String, size := 20, col := INK) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", fs(size))
 	l.add_theme_color_override("font_color", col)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l

@@ -85,6 +85,8 @@ func run() -> void:
 	await wait(10)
 	print("   Fläche: ", get_viewport().get_visible_rect().size, "  Faktor ", get_window().content_scale_factor, "  Fenster ", get_window().size)
 	runner.check(fits(main._menu), "Hauptmenü passt")
+	var pt := px.y / 2.0 / get_viewport().get_visible_rect().size.y
+	runner.check(UiKit.fs(14) * pt > 10.5 and UiKit.fs(18) * pt > 13.5, "Schrift ist groß genug: Nebentext %.1f, Fließtext %.1f Punkte" % [UiKit.fs(14) * pt, UiKit.fs(18) * pt])
 	await shot("menu")
 	main._menu._seed.text = "3"
 	await press(main._menu, "Neues Spiel")
@@ -171,6 +173,17 @@ func run() -> void:
 	await tap((pad.buttons()["camera"] as Rect2).get_center())
 	await shot("cockpit")
 	await tap((pad.buttons()["camera"] as Rect2).get_center())
+	# Volle Auftragstafel
+	var q := Game.quests.active
+	var old := [q.cargo, q.time_left]
+	q.cargo = {"q": 0.8, "name": "Impfstoff", "people": false, "limit": 9.0}
+	q.time_left = 100.0
+	await wait(4)
+	var jz := main.hud.zones.filter(func(z: Array) -> bool: return z[1] == "journal")
+	runner.check(jz.size() == 1 and (jz[0][0] as Rect2).end.y < pad.wheel_pos().y - TouchPad.WHEEL_R - 12.0, "Volle Auftragstafel lässt das Lenkrad frei")
+	await shot("cockpit")
+	q.cargo = old[0]
+	q.time_left = old[1]
 	# Winde
 	t.winch.attach({"body": null, "pos": t.winch.origin() - t.global_basis.z * 12.0 + Vector3.UP * 0.3, "name": "Test"})
 	await wait(5)

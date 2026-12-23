@@ -330,7 +330,10 @@ func _build() -> void:
 	_loading.queue_free()
 	Game.playing = true
 	if _save.is_empty():
-		hud.banner("Willkommen in der Savanne", ["Am Schwarzen Brett (Schild mit Strohdach) gibt es Aufträge.", "Gelände: Allrad 4H, für Schlamm und Steigungen 4L.", "Aufgaben und Status stehen im Tagebuch: %s." % Game.glyph("journal"), "Die Steuerung zeigt das Pausenmenü: %s." % Game.glyph("pause")] as Array[String])
+		var hello: Array[String] = ["Am Schwarzen Brett (Schild mit Strohdach) gibt es Aufträge.", "Gelände: Allrad 4H, für Schlamm und Steigungen 4L.", "Aufgaben und Status stehen im Tagebuch: %s." % Game.glyph("journal"), "Die Steuerung zeigt das Pausenmenü: %s." % Game.glyph("pause")]
+		if Game.touch:
+			hello.remove_at(1)        # wenig Platz, steht auch unter „Steuerung“
+		hud.banner("Willkommen in der Savanne", hello)
 	world_ready.emit()
 
 

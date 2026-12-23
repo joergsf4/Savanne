@@ -48,8 +48,8 @@ func _process(dt: float) -> void:
 	_dash.position = Vector2.ZERO
 	if Game.touch:
 		# Unten rechts liegen die Pedale, also in die Mitte
-		_dash.scale *= 0.62
-		_dash.position.x = -(size.x * 0.5 - 150.0 * _dash.scale.x / 0.62)
+		_dash.scale *= 0.65 * Game.text_scale
+		_dash.position.x = -(size.x * 0.5 - 235.0 * _dash.scale.x)
 	_watch_fuel()
 	queue_redraw()
 
@@ -96,17 +96,29 @@ func _draw() -> void:
 	_prompts()
 
 
+## Tafel ab hier in der Vergrößerung des Bildschirms zeichnen; o ist ihre linke obere Ecke
+func _zoom(o: Vector2, k := Game.text_scale) -> void:
+	draw_set_transform(o, 0.0, Vector2.ONE * k)
+
+
+func _unzoom() -> void:
+	draw_set_transform(Vector2.ZERO)
+
+
 func _status() -> void:
+	_zoom(Vector2(20, 20) * (1.0 - Game.text_scale))
 	var h := int(Game.clock)
 	_box(Rect2(20, 20, 210, 62))
 	_txt(Vector2(34, 46), "Tag %d  %02d:%02d" % [Game.day, h, int((Game.clock - h) * 60.0)], 18)
 	_txt(Vector2(34, 72), "%d Münzen" % Game.money, 18, UiKit.GOLD)
 	_txt(Vector2(34, 72), "Ansehen %d" % Game.rep, 14, Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_RIGHT, 182)
+	_unzoom()
 
 
 func _compass() -> void:
-	var w := 400.0 if Game.touch else 460.0
-	var o := Vector2(size.x * 0.5 - w * 0.5, 20)
+	var w := 340.0 / Game.text_scale if Game.touch else 460.0
+	_zoom(Vector2(size.x * 0.5, 20))
+	var o := Vector2(-w * 0.5, 0)
 	_box(Rect2(o, Vector2(w, 40)))
 	var f := -truck.global_basis.z
 	var head := atan2(f.x, -f.z)
@@ -132,20 +144,34 @@ func _compass() -> void:
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(8, 6), c + Vector2(-8, 6)]), UiKit.GOLD)
 		var dist := Vector2(d.x, d.z).length()
 		_txt(c + Vector2(-50, 24), UiKit.dist(dist), 15, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 100)
+	_unzoom()
+
+
+## Ecke unter der Statustafel
+func _corner() -> Vector2:
+	return Vector2(20, 34.0 + 62.0 * Game.text_scale)
+
+
+## Vergrößerung, mit der eine Tafel der Höhe h noch über das Lenkrad passt
+func _room(at: Vector2, h: float) -> float:
+	return minf(Game.text_scale, (size.y - 246.0 - at.y) / h) if Game.touch else 1.0
 
 
 func _quest() -> void:
 	var q := quests.active
-	if q == null:
+	if q == null or Game.touch and not _banner.is_empty():
 		return
-	var w := 400.0
-	var o := Vector2(20, 96)
+	var w := 340.0 if Game.touch else 400.0
+	var at := _corner()
+	var o := Vector2.ZERO
 	var st: String = q.step().get("text", "")
 	var th := _font.get_multiline_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17).y
 	var extra := (34.0 if not q.cargo.is_empty() else 0.0) + (24.0 if q.time_left >= 0.0 else 0.0)
+	var k := _room(at, 72.0 + th + extra)
+	_zoom(at, k)
 	_box(Rect2(o, Vector2(w, 72 + th + extra)))
 	_txt(o + Vector2(14, 62 + th + extra), "%s     Schritt %d von %d" % ["Antippen: Tagebuch" if Game.touch else Game.glyph("journal") + " Tagebuch", q.idx + 1, q.steps.size()], 14, Color(1, 1, 1, 0.6))
-	zones.append([Rect2(o, Vector2(w, 72 + th + extra)), "journal"])
+	zones.append([Rect2(at, Vector2(w, 72 + th + extra) * k), "journal"])
 	_txt(o + Vector2(14, 26), q.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, w - 28)
 	draw_multiline_string(_font, o + Vector2(14, 50), st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17)
 	var y := 48.0 + th
@@ -156,6 +182,7 @@ func _quest() -> void:
 	if not q.cargo.is_empty():
 		var v: float = q.cargo.q
 		_bar(o + Vector2(14, y + 12), w - 28, v, Color(0.55, 0.78, 0.45) if v > 0.6 else Color(0.95, 0.5, 0.25), ("Wohlbefinden: " if q.cargo.people else "Fracht: ") + str(q.cargo.name), "sanfter fahren!" if truck.shake > float(q.cargo.limit) else "%d %%" % int(v * 100))
+	_unzoom()
 
 
 ## Sender und Titel, eingeblendet nach dem Umschalten
@@ -163,15 +190,18 @@ func _radio() -> void:
 	if radio == null or radio.shown <= 0.0:
 		return
 	var a := clampf(radio.shown, 0.0, 1.0)
-	var o := Vector2(size.x * 0.5 - 180, 112) if Game.touch else Vector2(20, size.y - 96)
+	var o := Vector2.ZERO
+	_zoom(Vector2(size.x * 0.5 - 180.0 * Game.text_scale, 112) if Game.touch else Vector2(20, size.y - 96))
 	_box(Rect2(o, Vector2(360, 76)), Color(0.13, 0.08, 0.04, 0.66 * a))
 	if radio.state == CarRadio.OFF:
 		_txt(o + Vector2(16, 45), "Radio aus", 18, Color(1, 1, 1, a))
+		_unzoom()
 		return
 	_txt(o + Vector2(14, 29), "%.1f" % radio.dial, 20, Color(UiKit.GOLD, a))
 	_txt(o + Vector2(72, 29), radio.station() if radio.state != CarRadio.TUNING else "", 18, Color(1, 1, 1, a), HORIZONTAL_ALIGNMENT_LEFT, 274)
 	_txt(o + Vector2(14, 49), radio.info(), 14, Color(1, 1, 1, 0.8 * a), HORIZONTAL_ALIGNMENT_LEFT, 332)
-	_txt(o + Vector2(14, 67), "%s nächster Sender, halten: aus" % Game.glyph("radio"), 12, Color(1, 1, 1, 0.5 * a))
+	_txt(o + Vector2(14, 67), "%s nächster Sender, halten: aus" % Game.glyph("radio"), 14 if Game.touch else 12, Color(1, 1, 1, 0.5 * a))
+	_unzoom()
 
 
 ## Der Schritt ist erledigt, die Tafel dazu soll nicht stehen bleiben
@@ -195,9 +225,11 @@ func _prompts() -> void:
 	elif truck.fuel <= 0.0:
 		act = "pause"
 		p = "Tank leer: %s Pause, dann abschleppen lassen" % Game.glyph("pause")
-	var cy := size.y - (196.0 if Game.touch else 110.0)
+	var cy := size.y - (225.0 * 0.65 * Game.text_scale + 34.0 if Game.touch else 110.0)
+	var ts := Game.text_scale
 	if p != "":
-		var w := _font.get_string_size(p, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 44
+		var fs := UiKit.fit(p, UiKit.fs(22), size.x - 400.0)
+		var w := _font.get_string_size(p, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 44
 		var pr := Rect2(size.x * 0.5 - w * 0.5, cy - 30, w, 44)
 		if Game.touch and act != "":
 			pr = pr.grow(8.0)
@@ -205,21 +237,24 @@ func _prompts() -> void:
 			zones.append([pr, act])
 		else:
 			_box(pr)
-		_txt(Vector2(size.x * 0.5 - w * 0.5, cy), p, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, w)
+		_txt(Vector2(size.x * 0.5 - w * 0.5, cy), p, fs, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, w)
 		if quests.hold > 0.0:
 			draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 8, cy + 6, (w - 16) * clampf(quests.hold, 0, 1), 5), UiKit.GOLD)
-	var y := cy - 60.0
+	var y := cy - 60.0 - 8.0 * (ts - 1.0)
 	for i in range(_toasts.size() - 1, -1, -1):
 		var t := _toasts[i]
 		var a := clampf(float(t.l), 0, 1)
-		var w := _font.get_string_size(t.t, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 32
-		_box(Rect2(size.x * 0.5 - w * 0.5, y - 22, w, 32), Color(0.13, 0.08, 0.04, 0.55 * a))
-		_txt(Vector2(size.x * 0.5 - w * 0.5, y), t.t, 18, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_CENTER, w)
-		y -= 38.0
+		var w := _font.get_string_size(t.t, HORIZONTAL_ALIGNMENT_LEFT, -1, UiKit.fs(18)).x + 32
+		_box(Rect2(size.x * 0.5 - w * 0.5, y - 22 * ts, w, 32 * ts), Color(0.13, 0.08, 0.04, 0.55 * a))
+		_txt(Vector2(size.x * 0.5 - w * 0.5, y), t.t, UiKit.fs(18), Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_CENTER, w)
+		y -= 38.0 * ts
 	if quests.radio != null:
 		# Ohne laufenden Auftrag ist links Platz, rechts liegen beim Tippen die Knöpfe
-		var o := Vector2(20, 96) if Game.touch else Vector2(size.x - 440, 20)
+		var at := _corner() if Game.touch else Vector2(size.x - 440, 20)
+		var o := Vector2.ZERO
 		var th := _font.get_multiline_string_size(quests.radio.text, HORIZONTAL_ALIGNMENT_LEFT, 392, 17).y
+		var k := _room(at, 128.0 + th)
+		_zoom(at, k)
 		_box(Rect2(o, Vector2(420, (128.0 if Game.touch else 96.0) + th)), Color(0.25, 0.12, 0.05, 0.85))
 		_txt(o + Vector2(14, 28), "Funkspruch: " + quests.radio.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 392)
 		draw_multiline_string(_font, o + Vector2(14, 54), quests.radio.text, HORIZONTAL_ALIGNMENT_LEFT, 392, 17)
@@ -228,19 +263,19 @@ func _prompts() -> void:
 				var r := Rect2(o + Vector2(b[0], 66 + th), Vector2(134, 48))
 				draw_style_box(UiKit.style(b[3], 12, 0, UiKit.PAPER), r)
 				_txt(r.position + Vector2(0, 31), b[1], 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 134)
-				zones.append([r, b[2]])
+				zones.append([Rect2(at + r.position * k, r.size * k), b[2]])
 			_txt(o + Vector2(306, 97 + th), "%d Münzen" % quests.radio.reward, 17)
 		else:
 			_txt(o + Vector2(14, 78 + th), "%s Annehmen   %s Ablehnen   %d Münzen" % [Game.glyph("interact"), Game.glyph("decline"), quests.radio.reward], 17)
+		_unzoom()
 	if not _banner.is_empty():
 		var a := clampf(float(_banner.l), 0, 1)
 		var lines: Array = _banner.lines
-		var h := 74.0 + lines.size() * 28.0
-		var r := Rect2(size.x * 0.5 - 290, size.y * 0.26, 580, h)
+		var bw := 720.0 if Game.touch else 580.0
+		var lh := 28.0 * ts
+		var h := 74.0 + lines.size() * lh
+		var r := Rect2(size.x * 0.5 - bw * 0.5, minf(size.y * 0.26, cy - 46.0 - h) if Game.touch else size.y * 0.26, bw, h)
 		_box(r, Color(0.97, 0.91, 0.78, 0.94 * a))
-		_txt(r.position + Vector2(0, 44), _banner.title, 28, Color(UiKit.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 580)
+		_txt(r.position + Vector2(0, 44), _banner.title, 28, Color(UiKit.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, bw)
 		for i in lines.size():
-			var fs := 19
-			while fs > 13 and _font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 548.0:
-				fs -= 1
-			_txt(r.position + Vector2(16, 78 + i * 28), lines[i], fs, Color(UiKit.INK, a), HORIZONTAL_ALIGNMENT_CENTER, 548)
+			_txt(r.position + Vector2(16, 78 + i * lh), lines[i], UiKit.fit(lines[i], UiKit.fs(19), bw - 32.0), Color(UiKit.INK, a), HORIZONTAL_ALIGNMENT_CENTER, bw - 32.0)

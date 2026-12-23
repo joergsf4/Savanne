@@ -90,7 +90,7 @@ func _wide(p: Node, text: String, f: Callable, w := 440.0) -> Button:
 	var b := UiKit.button(text, f)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.custom_minimum_size.x = w
-	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_font_size_override("font_size", UiKit.fs(17))
 	p.add_child(b)
 	return b
 

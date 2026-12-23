@@ -26,6 +26,7 @@ var test_save := false
 var using_pad := true
 var touch := false              ## Bedienung mit den Fingern
 var small := false              ## Handy oder Tablet im Browser: sparsames Bild
+var text_scale := 1.0          ## Vergrößerung von Text auf kleinen Bildschirmen
 var _hide_cb: JavaScriptObject
 
 var seed_value := 1
@@ -83,6 +84,7 @@ func set_touch(on: bool) -> void:
 func fit(px := Vector2.ZERO, dpr := 0.0) -> void:
 	var w := get_window()
 	if not touch:
+		text_scale = 1.0
 		w.content_scale_factor = 1.0
 		return
 	if px == Vector2.ZERO:
@@ -94,6 +96,8 @@ func fit(px := Vector2.ZERO, dpr := 0.0) -> void:
 	var base := minf(px.x / 1600.0, px.y / 900.0)
 	# k: Breite einer Einheit in Bildschirmpunkten
 	var k := minf(0.65, minf(px.y / dpr / 520.0, px.x / dpr / 1180.0))
+	# Nebentext soll etwa 11 Punkte messen, Fließtext 13 bis 14
+	text_scale = clampf(0.78 / k, 1.2, 1.4)
 	w.content_scale_factor = maxf(k * dpr / base, 1.0)
 
 

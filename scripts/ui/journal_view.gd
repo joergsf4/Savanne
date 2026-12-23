@@ -99,15 +99,16 @@ func _row(list: VBoxContainer, e: Dictionary) -> void:
 		_show(e)
 		if take != null:
 			take.grab_focus())
-	b.custom_minimum_size = Vector2(LEFT - 14.0, 54)
+	b.custom_minimum_size = Vector2(LEFT - 14.0, 54.0 * Game.text_scale)
 	b.focus_entered.connect(_show.bind(e))
 	b.set_meta("entry", e)
 	var st: Array = STATES[e.state]
 	b.draw.connect(func() -> void:
 		var f := ThemeDB.fallback_font
-		mark(b, Vector2(26, 27), 10.0, e.state)
-		b.draw_string(f, Vector2(48, 23), e.title, HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, 17, UiKit.INK)
-		b.draw_string(f, Vector2(48, 43), "%s,  %s,  %s" % [st[0], QuestFactory.LABELS[e.kind], e.place], HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, 14, st[1]))
+		mark(b, Vector2(26, 27.0 * Game.text_scale), 10.0, e.state)
+		b.draw_string(f, Vector2(48, 23.0 * Game.text_scale), e.title, HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, UiKit.fit(e.title, UiKit.fs(17), b.size.x - 58), UiKit.INK)
+		var sub := "%s,  %s,  %s" % [st[0], QuestFactory.LABELS[e.kind], e.place]
+		b.draw_string(f, Vector2(48, 43.0 * Game.text_scale), sub, HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, UiKit.fit(sub, UiKit.fs(14), b.size.x - 58), st[1]))
 	list.add_child(b)
 	rows.append(b)
 

@@ -44,6 +44,7 @@ func _draw() -> void:
 			else:
 				for i in range(0, pts.size() - 3, 6):
 					draw_line(pts[i], pts[i + 3], Color(0.40, 0.22, 0.10), 2.0, true)
+	var taken: Array[Rect2] = []
 	for p in world.places:
 		var c: Vector2 = m.call(p.pos.x, p.pos.z)
 		var col: Color = {"village": UiKit.ACCENT, "clinic": Color(0.12, 0.50, 0.34), "ranger": Color(0.42, 0.40, 0.16), "garage": Color(0.20, 0.32, 0.50), "fuel": Color(0.72, 0.16, 0.10)}[p.kind]
@@ -54,9 +55,19 @@ func _draw() -> void:
 		else:
 			draw_circle(c, 9, UiKit.INK, true, -1.0, true)
 			draw_circle(c, 7, col, true, -1.0, true)
-		var tw := f.get_string_size(p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-		draw_string_outline(f, c + Vector2(-tw * 0.5, -18), p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 6, UiKit.PAPER)
-		draw_string(f, c + Vector2(-tw * 0.5, -18), p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UiKit.INK)
+		var fs := UiKit.fs(17)
+		var tw := f.get_string_size(p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		# Über dem Ort, sonst darunter oder daneben, damit sich Namen nicht verdecken
+		var at := Vector2.ZERO
+		for off: Vector2 in [Vector2(-tw * 0.5, -18), Vector2(-tw * 0.5, 16 + fs * 0.8), Vector2(18, fs * 0.35), Vector2(-tw - 18, fs * 0.35), Vector2(-tw * 0.5, -18)]:
+			at = c + off
+			at.x = clampf(at.x, o.x + 4.0, o.x + s - tw - 4.0)
+			var box := Rect2(at - Vector2(0, fs * 0.8), Vector2(tw, fs))
+			if taken.all(func(b: Rect2) -> bool: return not b.intersects(box)):
+				break
+		taken.append(Rect2(at - Vector2(0, fs * 0.8), Vector2(tw, fs)))
+		draw_string_outline(f, at, p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, UiKit.PAPER)
+		draw_string(f, at, p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiKit.INK)
 	var q := Game.quests
 	if q != null and q.active != null:
 		var t := q.target_pos()
@@ -75,4 +86,5 @@ func _draw() -> void:
 		var b := a.orthogonal()
 		draw_colored_polygon(PackedVector2Array([c + a * 15, c - a * 9 + b * 9, c - a * 9 - b * 9]), Color.WHITE)
 		draw_colored_polygon(PackedVector2Array([c + a * 11, c - a * 7 + b * 6, c - a * 7 - b * 6]), Color(0.75, 0.12, 0.06))
-	draw_string(f, o + Vector2(-200, s + 34), "Durchgezogen: Piste   Gestrichelt: Fahrspur   Zapfsäule: günstig tanken   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")]), HORIZONTAL_ALIGNMENT_CENTER, s + 400, 16, UiKit.PAPER)
+	var hint := "Durchgezogen: Piste   Gestrichelt: Fahrspur   Zapfsäule: günstig tanken   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")])
+	draw_string(f, Vector2(20, o.y + s + 34), hint, HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, UiKit.fit(hint, UiKit.fs(16), size.x - 40), UiKit.PAPER)

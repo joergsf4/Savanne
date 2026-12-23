@@ -3,8 +3,8 @@ extends Control
 ## Bedienung mit den Fingern: links Lenkrad, rechts Pedale, oben Knöpfe.
 ## Wischen auf der freien Fläche dreht die Kamera, die Hinweistafel des HUD ist antippbar.
 
-const GAP := 10.0
-const BTN := 62.0
+const GAP := 8.0
+const BTN := 72.0
 const WHEEL_R := 98.0
 const INK := Color(0.13, 0.08, 0.04, 0.55)
 const TOP := [["pause", "map", "journal", "camera", "radio"], ["drive_mode", "locks", "lights", "winch"]]
@@ -66,7 +66,7 @@ func buttons() -> Dictionary:
 				continue
 			d[id] = Rect2(x, 18.0 + row * (BTN + GAP), BTN, BTN)
 			x -= BTN + GAP
-	d["handbrake"] = Rect2(size.x - 330.0, size.y - 92.0, 68.0, 68.0)
+	d["handbrake"] = Rect2(size.x - 332.0, size.y - 98.0, 74.0, 74.0)
 	if truck.winch.attached:
 		d["reel_in"] = Rect2(size.x - 126.0, size.y - 268.0, 100.0, 60.0)
 		d["reel_out"] = Rect2(size.x - 244.0, size.y - 268.0, 100.0, 60.0)
@@ -199,7 +199,7 @@ func _draw_pedal(role: String, text: String, v: float, col: Color) -> void:
 	for i in 4:
 		var y := r.position.y + 28.0 + i * (r.size.y - 84.0) / 3.0
 		draw_line(Vector2(r.position.x + 24.0, y), Vector2(r.end.x - 24.0, y), Color(UiKit.PAPER, 0.4), 4.0, true)
-	draw_string(_font, Vector2(r.position.x, r.end.y - 16.0), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, UiKit.PAPER)
+	draw_string(_font, Vector2(r.position.x, r.end.y - 16.0), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UiKit.fit(text, UiKit.fs(18), r.size.x - 10.0), UiKit.PAPER)
 
 
 func _draw_button(id: String, r: Rect2) -> void:
@@ -264,4 +264,4 @@ func _draw_button(id: String, r: Rect2) -> void:
 	var t: String = NAMES[id]
 	if id == "locks" and truck.dt_train.lock > 0:
 		t = ["", "Mitte", "M + H"][truck.dt_train.lock]
-	draw_string(_font, Vector2(r.position.x - 4.0, r.end.y - 7.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 8.0, 14, k)
+	draw_string(_font, Vector2(r.position.x, r.end.y - 8.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UiKit.fit(t, UiKit.fs(15), r.size.x - 6.0), k)
