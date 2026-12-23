@@ -138,7 +138,7 @@ func apply() -> void:
 	# Kurz nach Sonnenuntergang leuchten die Wolken noch von unten
 	_clouds.light = moon if dark > 0.5 else Vector3(dir.x, maxf(dir.y, -0.03), dir.z).normalized()
 	# Nachts lösen sich die Haufenwolken auf und geben die Sterne frei
-	_clouds.amount = (0.40 + 0.27 * sin((Game.day * 24.0 + h) * 0.45)) * lerpf(1.0, 0.35, dark)
+	_clouds.amount = (0.07 + 0.11 * sin((Game.day * 24.0 + h) * 0.45)) * lerpf(1.0, 0.35, dark)
 	var mats: Array[ShaderMaterial] = [_sky, _night.mat]
 	if Game.terrain != null and is_instance_valid(Game.terrain):
 		mats.append_array(Game.terrain.water_mats)

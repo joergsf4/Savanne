@@ -15,7 +15,7 @@ uniform vec4 spread = vec4(0.0, 1.0, 0.0, 1.0);
 
 const float R = 3.0e6;
 const float BASE = 1350.0;
-const float TOP = 3300.0;
+const float TOP = 1950.0;
 const float P = 38400.0;                 // hiernach wiederholt sich alles (Wind läuft im Kreis)
 
 float hash(vec2 p) {
@@ -58,21 +58,23 @@ float density(vec3 p, float fine) {
 	if (c < 0.01) {
 		return 0.0;
 	}
-	// Flacher Boden, gewölbte Kuppe; nur die Mitte einer Wolke türmt sich hoch
-	float crown = mix(0.10, 0.95, pow(c, 1.3));
+	// Flache, breite Bänke: kaum Kuppe, nichts quillt nach oben
+	float crown = mix(0.25, 0.80, c);
 	float body = c * (1.0 - smoothstep(0.0, 1.0, h / crown)) * smoothstep(-0.01, 0.035, h);
-	float n = wor(q / P * 14.0) * 0.55 + per(q / P * 11.0) * 0.45;
+	// In der Höhe gestaucht, damit die Struktur liegt statt steht
+	vec3 g = q / P * vec3(1.0, 3.0, 1.0);
+	float n = wor(g * 9.0) * 0.35 + per(g * 11.0) * 0.65;
 	float d = (body * 1.55 + n * 0.75 - 0.86) / 0.45;
 	if (d <= 0.0) {
 		return 0.0;
 	}
 	if (fine > 0.0) {
-		float e = wor(q / P * 44.0) * 0.62 + wor(q / P * 131.0) * 0.38 * fine + 0.19 * (1.0 - fine);
-		// Unten faserig, oben wie Blumenkohl
-		e = mix(e * 0.7, 1.0 - e, smoothstep(0.02, 0.25, h));
-		d -= e * 0.85 * (0.35 + 0.65 * fine) * (1.0 - 0.6 * clamp(d - 0.6, 0.0, 1.0));
+		float e = wor(g * 37.0) * 0.67 + wor(g * 113.0) * 0.33 * fine + 0.19 * (1.0 - fine);
+		// Überall faserig, oben nur ein Hauch Blumenkohl
+		e = mix(e * 0.8, 1.0 - e, 0.35 * smoothstep(0.1, 0.5, h));
+		d -= e * 1.15 * (0.35 + 0.65 * fine) * (1.0 - 0.6 * clamp(d - 0.6, 0.0, 1.0));
 	}
-	return clamp(d * 1.25, 0.0, 1.0) * mix(0.7, 1.15, h);
+	return clamp(d * 0.60, 0.0, 0.62) * mix(0.7, 1.15, h);
 }
 
 float shade(vec3 p, float j, float fine) {
@@ -116,8 +118,8 @@ void fragment() {
 				continue;
 			}
 			gap = 0;
-			float k = n * 0.045;
-			float o = shade(p, j, fine) * 0.034;
+			float k = n * 0.008;
+			float o = shade(p, j, fine) * 0.016;
 			// Mehrfachstreuung: ein Teil des Lichts dringt viel tiefer ein
 			float l = exp(-o * 1.3) * 0.80 + exp(-o * 0.25) * 0.21 + exp(-o * 0.05) * 0.05;
 			l *= 1.0 - 0.55 * exp(-n * 5.0);
@@ -140,8 +142,10 @@ void fragment() {
 	vec2 w = vec2(per(vec3(q / P * 1.0, 0.13)), per(vec3(q / P * 1.0, 0.83))) - 0.5;
 	vec2 r = vec2(q.x + q.y, (q.y - q.x) * 4.0) / P + w * 0.34;
 	float ci = per(vec3(r * 1.0, 0.21)) * 0.50 + per(vec3(r * 3.0, 0.47)) * 0.30 + per(vec3(r * 9.0, 0.93)) * 0.20;
-	ci *= smoothstep(0.44, 0.74, per(vec3(q / P, 0.55 + morph)) + amount * 0.08);
-	ci = smoothstep(0.20, 0.90, ci) * 0.70;
+	float area = per(vec3(q / P, 0.55 + morph)) + amount * 0.08;
+	ci *= smoothstep(0.30, 0.80, area);
+	// Fasern und dazwischen ein weicher Hauch
+	ci = smoothstep(0.16, 0.95, ci) * 0.52 + smoothstep(0.35, 0.95, area) * 0.10;
 	float dn = (hash(FRAGCOORD.xy + 7.3) - 0.5) / 255.0;
 	COLOR = clamp(vec4(sun, sky, ci, 1.0 - tr) + dn, 0.0, 1.0);
 }
