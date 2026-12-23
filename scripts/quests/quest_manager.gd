@@ -13,6 +13,7 @@ var active: Quest
 var nodes: Dictionary = {}
 var herds: Array[Herd] = []
 var prompt := ""
+var prompt_action := ""     ## Aktion, die der Hinweis verlangt (zum Antippen)
 var hold := 0.0
 var radio: Quest
 var radio_t := 0.0
@@ -226,6 +227,7 @@ func _process(dt: float) -> void:
 	if not Game.playing or Game.truck == null:
 		return
 	prompt = ""
+	prompt_action = ""
 	_show_mark()
 	for n in get_tree().get_nodes_in_group("leftover"):
 		if (n as Node3D).global_position.distance_to(Game.truck.global_position) > 180.0:
@@ -294,7 +296,8 @@ func _step(dt: float) -> void:
 				prompt = "Hinter dem Auto ist kein Platz für den Anhänger, stell dich anders hin"
 				hold = 0.0
 				return
-			prompt = "%s %s" % [Game.glyph("interact"), s.prompt]
+			prompt = ("%s %s" % [Game.glyph("interact"), s.prompt]).strip_edges()
+			prompt_action = "interact"
 			var need := float(s.get("dur", 0.0))
 			if need > 0.0:
 				prompt += " (halten)"
@@ -324,6 +327,7 @@ func _step(dt: float) -> void:
 				done = WorldGen.flat_dist(p, s.from) > float(s.dist)
 			if not t.winch.attached and d < 28.0:
 				prompt = "%s Winde anhängen (langsam, Ziel vor dem Auto)" % Game.glyph("winch")
+				prompt_action = "winch"
 			if done:
 				t.winch.detach()
 				_advance()

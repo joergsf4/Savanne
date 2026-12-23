@@ -32,6 +32,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		_idle = 0.0
 
 
+## Umsehen durch Wischen
+func look(d: Vector2) -> void:
+	_yaw -= d.x
+	_pitch = clampf(_pitch - d.y * 0.8, -0.5, 0.9)
+	_idle = 0.0
+
+
 func snap() -> void:
 	_init_done = false
 

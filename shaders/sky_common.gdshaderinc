@@ -1,12 +1,22 @@
-// Gemeinsamer Himmel für Sky-Shader und Wasserspiegelung
+// Gemeinsamer Himmel für Sky-Shader, Wasserspiegelung und Sterne
 uniform vec3 top : source_color = vec3(0.3, 0.55, 0.8);
 uniform vec3 horizon : source_color = vec3(0.95, 0.8, 0.6);
 uniform vec3 glow : source_color = vec3(1.0, 0.7, 0.4);
 uniform vec3 sun_col : source_color = vec3(1.0, 0.9, 0.7);
 uniform vec3 sun_dir = vec3(0, 1, 0);
+uniform vec3 moon_dir = vec3(0, 1, 0);
 uniform float stars = 0.0;
-uniform float cloud_t = 0.0;
-uniform float cloud_amount = 0.5;
+// Zwei fertige Wolkenkarten, zwischen denen überblendet wird (siehe clouds.gd):
+// R Sonnenlicht, G Himmelslicht, B Schleierwolken, A Deckung; alles mit der Deckung malgenommen
+uniform sampler2D cloud_a : filter_linear, repeat_enable;
+uniform sampler2D cloud_b : filter_linear, repeat_enable;
+uniform vec4 cloud_shift = vec4(0.0);    // Weg des Windes seit Aufnahme der Karten in m: xy für a, zw für b
+uniform float cloud_fade = 1.0;
+uniform float cloud_on = 0.0;
+uniform float cloud_lift = 1.0;           // WebGL drückt dunkle Töne stärker
+
+const float SK_R = 3.0e6;                // Erdkrümmung, etwas stärker als echt
+const float SK_MID = 1900.0;
 
 float sk_hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -45,22 +55,44 @@ vec3 sky_gradient(vec3 d) {
 	return c;
 }
 
-// Haufenwolken auf einer gedachten Ebene, zur Sonne hin heller
+// Entfernung bis zur Höhe h auf der gekrümmten Erde
+float sk_dist(float y, float h) {
+	float b = SK_R * y;
+	return (2.0 * SK_R * h + h * h) / (b + sqrt(b * b + 2.0 * SK_R * h + h * h));
+}
+
+vec2 sk_map(vec3 d) {
+	return vec2(atan(d.x, d.z) / TAU, 1.0 - sqrt(clamp(asin(clamp(d.y, 0.0, 1.0)) / (0.5 * PI), 0.0, 1.0)));
+}
+
+vec4 cloud_map(vec3 d) {
+	vec3 p = d * sk_dist(max(d.y, 0.0), SK_MID);
+	vec4 a = textureLod(cloud_a, sk_map(normalize(p + vec3(cloud_shift.x, 0.0, cloud_shift.y))), 0.0);
+	vec4 b = textureLod(cloud_b, sk_map(normalize(p + vec3(cloud_shift.z, 0.0, cloud_shift.w))), 0.0);
+	return mix(a, b, cloud_fade) * cloud_on * smoothstep(0.004, 0.03, d.y);
+}
+
+float sk_hg(float m, float g) {
+	return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * m, 1.5);
+}
+
 vec3 sky_clouds(vec3 d, vec3 c) {
-	if (d.y < 0.025) {
+	if (d.y < 0.004) {
 		return c;
 	}
-	vec2 uv = d.xz / (d.y + 0.12) * 1.15 + vec2(cloud_t, cloud_t * 0.35);
-	float n = sk_fbm(uv);
-	float cover = 0.66 - cloud_amount * 0.22;
-	float a = smoothstep(cover, cover + 0.13, n);
-	if (a <= 0.0) {
-		return c;
-	}
-	vec3 s = normalize(sun_dir);
-	float lit = clamp((n - sk_fbm(uv + s.xz * 0.16 + vec2(0.0, 0.02))) * 4.5 + 0.55, 0.0, 1.0);
-	vec3 shade = mix(horizon, top, 0.45) * 0.78;
-	vec3 light = mix(vec3(1.0), sun_col, 0.75) * mix(1.12, 0.10, stars);
-	vec3 cc = mix(shade, light, lit);
-	return mix(c, cc, a * smoothstep(0.03, 0.17, d.y) * 0.92);
+	vec4 k = cloud_map(d);
+	vec3 s = normalize(stars > 0.5 ? moon_dir : sun_dir);
+	float m = dot(d, s);
+	float low = 1.0 - smoothstep(0.05, 0.50, sun_dir.y);
+	vec3 lc = mix(sun_col, glow, low * 0.45 * (1.0 - stars)) * mix(1.0, 0.085 * cloud_lift, stars);
+	// Vorwärtsstreuung lässt Ränder vor der Sonne leuchten
+	float ph = min(0.72 + 0.30 * sk_hg(m, 0.72) + 0.12 * sk_hg(m, -0.3), 3.2);
+	vec3 amb = mix(horizon, top, 0.55);
+	amb = mix(amb, vec3(dot(amb, vec3(0.33))), 0.35) * mix(mix(0.78, 0.60, low), 0.50, stars) * cloud_lift;
+	vec3 clear = c;
+	// Schleierwolken liegen höher, also hinter den Haufenwolken
+	c = mix(c, lc * (0.85 + 0.25 * ph) + amb * 0.25, k.b * mix(0.75, 0.10, stars));
+	vec3 lit = lc * k.r * ph * 1.08 + amb * k.g;
+	float haze = 1.0 - exp(-sk_dist(d.y, SK_MID) / 26000.0);
+	return c * (1.0 - k.a) + mix(lit, clear * k.a, haze);
 }

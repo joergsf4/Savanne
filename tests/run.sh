@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p out/log
 touch out/.gdignore
-[ $# -eq 0 ] && set -- parse drive world quests game pad audio race fauna dorf hof radio attract
+[ $# -eq 0 ] && set -- parse drive world quests game pad touch audio race fauna dorf hof radio attract
 godot --headless --path . --import >/dev/null 2>&1
 jobs=()
 for t in "$@"; do

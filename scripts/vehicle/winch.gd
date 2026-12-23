@@ -125,7 +125,7 @@ func toggle() -> void:
 		Game.toast("Kein Ankerpunkt in Reichweite (30 m, vor dem Auto)")
 	else:
 		attach(candidate)
-		Game.toast("Haken sitzt. RB zieht ein, LB gibt Seil")
+		Game.toast("Haken sitzt. %s zieht ein, %s gibt Seil" % [Game.glyph("reel_in"), Game.glyph("reel_out")])
 
 
 func _unhandled_input(e: InputEvent) -> void:

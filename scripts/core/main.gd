@@ -44,6 +44,9 @@ func _ready() -> void:
 	add_child(audio)
 	radio = CarRadio.new()
 	add_child(radio)
+	if Game.small:
+		add_child(Quality.new())
+		attract_on = false        # zweite Welt im Speicher: nur auf Wunsch
 	if not skip_title:
 		_title()
 
@@ -302,6 +305,11 @@ func _build() -> void:
 	hud.quests = qm
 	_ui.add_child(hud)
 	qm.stepped.connect(hud.fade_banner)
+	var pad := TouchPad.new()
+	pad.hud = hud
+	pad.truck = truck
+	pad.cam = cam
+	hud.add_child(pad)
 	map = MapView.new()
 	map.setup(world)
 	map.visible = false
@@ -361,6 +369,7 @@ func _near_place() -> void:
 		var task := Game.quests.task_at(p)
 		if task != "":
 			hud.place_prompt = "%s %s: %s" % [Game.glyph("interact"), p.name, task]
+		hud.place_prompt = hud.place_prompt.strip_edges()
 		if Input.is_action_just_pressed("interact") and truck.flipped_t < 0.5:
 			open_place(p)
 

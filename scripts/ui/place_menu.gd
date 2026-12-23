@@ -19,7 +19,17 @@ func _fill() -> void:
 		_v.remove_child(c)
 		c.queue_free()
 	var t := Game.truck
-	_v.add_child(UiKit.label("%s" % place.name, 32, UiKit.ACCENT))
+	var go := UiKit.button("Weiterfahren", func() -> void: closed.emit())
+	var title := UiKit.label("%s" % place.name, 32, UiKit.ACCENT)
+	if Game.touch:
+		# Oben ist der Knopf ohne Wischen erreichbar
+		var head := HBoxContainer.new()
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		head.add_child(go)
+		_v.add_child(head)
+	else:
+		_v.add_child(title)
 	_v.add_child(UiKit.label("%d Münzen   Ansehen %d" % [Game.money, Game.rep], 18))
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 28)
@@ -60,8 +70,8 @@ func _fill() -> void:
 			var own := Game.has_upgrade(k)
 			var b := _wide(right, "%s, %s\n%s" % [u.name, "eingebaut" if own else "%d Münzen, ab Ansehen %d" % [u.cost, u.rep], u.text], _buy.bind(k))
 			b.disabled = own or Game.money < int(u.cost) or Game.rep < int(u.rep)
-	var go := UiKit.button("Weiterfahren", func() -> void: closed.emit())
-	_v.add_child(go)
+	if not Game.touch:
+		_v.add_child(go)
 	if place.kind == "fuel" and Game.quests.task_at(place) == "" and not fb.disabled:
 		fb.grab_focus()
 	elif not UiKit.focus_first(left):

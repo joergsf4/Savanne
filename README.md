@@ -2,7 +2,7 @@
 
 **Im Browser spielen: https://joergsf4.github.io/Savanne/**
 
-Am besten Chrome, Edge oder Firefox auf einem Rechner, mit Tastatur oder Gamepad (einmal eine Taste drücken, damit der Browser es erkennt). Der erste Aufruf lädt rund 10 MB. Der Spielstand bleibt im Browser. Gegenüber der Desktop-Version fehlen einige Lichteffekte, und das Autoradio zeigt keine Liedtitel. Die Seite ist für Suchmaschinen gesperrt (`noindex`, steht in `export_presets.cfg`).
+Auf einem Rechner am besten mit Chrome, Edge oder Firefox, mit Tastatur oder Gamepad (einmal eine Taste drücken, damit der Browser es erkennt). Der erste Aufruf lädt rund 10 MB. Der Spielstand bleibt im Browser. Gegenüber der Desktop-Version fehlen einige Lichteffekte, und das Autoradio zeigt keine Liedtitel. Die Seite ist für Suchmaschinen gesperrt (`noindex`, steht in `export_presets.cfg`).
 
 Low-Poly-Spiel für Godot 4.7: Mit dem Geländewagen durch eine prozedural erzeugte afrikanische Savanne fahren, liefern, bergen und helfen.
 
@@ -14,9 +14,19 @@ godot --path .
 
 Oder das Projekt im Godot-Editor öffnen und F5 drücken.
 
+## iPhone und iPad
+
+Dieselbe Adresse in Safari öffnen und das Gerät quer halten. Links liegt das Lenkrad, rechts Gas und Bremse (weiter oben gedrückt heißt kräftiger), oben Karte, Tagebuch, Radio, Antrieb und Licht. Was gerade zu tun ist, steht auf einer Tafel in der Mitte, die man antippt. Wischen auf der freien Fläche dreht die Kamera. Vollbild gibt es über Teilen, „Zum Home-Bildschirm“; diese App hat einen eigenen Spielstand. Ein verbundenes Gamepad blendet die Knöpfe aus.
+
+Die Finger bedient `scripts/ui/touch_pad.gd`, die Schriftgröße richtet `Game.fit()` nach dem Bildschirm. `scripts/core/quality.gd` hält auf solchen Geräten die Bildrate, indem es die Auflösung der 3D-Ansicht anpasst. Test: `tests/run.sh touch`, mit Bildern über `-- touch <Ordner> [BreitexHöhe]` (nicht headless).
+
 ## Vorführung
 
 Wer den Titel ein paar Sekunden in Ruhe lässt, bekommt die Savanne vorgeführt: Der Wagen fährt von selbst durch elf Szenen vom Morgen bis in die Nacht, etwa neben rennenden Zebras, vorbei an Elefanten im Sonnenuntergang oder zum Dorffeuer. „Savanne anschauen“ im Hauptmenü startet sie sofort. Jede Taste holt das Menü zurück. Gespeichert wird dabei nichts. Szenen, Uhrzeiten und Dauer stehen oben in `scripts/core/attract.gd`.
+
+## Himmel
+
+Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3D-Dichte ab und schreibt das Ergebnis streifenweise in eine Himmelskarte (etwa eine Sekunde je Karte), `scripts/world/clouds.gd` blendet weich von Karte zu Karte. Himmel, Wasserspiegelung und Sterne lesen dieselbe Karte. Nachts lösen sich die Wolken weitgehend auf. Der Sternenhimmel (`scripts/world/night_sky.gd`) zeigt die hellsten echten Sterne an ihrem Platz, etwa das Kreuz des Südens, Skorpion und Orion, dazu rund 9000 erfundene schwache, die Milchstraße, die Magellanschen Wolken und ab und zu eine Sternschnuppe. Er dreht sich einmal am Tag wie knapp südlich des Äquators. Probebilder ohne Welt: `-- himmel <Ordner>` (nicht headless).
 
 ## Spielen
 

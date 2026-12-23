@@ -8,6 +8,7 @@ var cam: ChaseCamera
 var quests: QuestManager
 var radio: CarRadio
 var place_prompt := ""
+var zones: Array[Array] = []            ## antippbare Flächen: [Rect2, Aktion]
 var _toasts: Array[Dictionary] = []
 var _font: Font
 var _banner := {}
@@ -44,6 +45,11 @@ func _process(dt: float) -> void:
 	# Im Cockpit laufen die echten Instrumente, das HUD macht sich klein
 	_dash.pivot_offset = _dash.size
 	_dash.scale = Vector2.ONE * (0.66 if cam != null and is_instance_valid(cam) and cam.mode == 2 else 1.0)
+	_dash.position = Vector2.ZERO
+	if Game.touch:
+		# Unten rechts liegen die Pedale, also in die Mitte
+		_dash.scale *= 0.62
+		_dash.position.x = -(size.x * 0.5 - 150.0 * _dash.scale.x / 0.62)
 	_watch_fuel()
 	queue_redraw()
 
@@ -80,6 +86,7 @@ func _bar(p: Vector2, w: float, v: float, c: Color, name_: String, right := "") 
 
 
 func _draw() -> void:
+	zones.clear()
 	if truck == null or not is_instance_valid(truck) or not Game.playing:
 		return
 	_status()
@@ -98,7 +105,7 @@ func _status() -> void:
 
 
 func _compass() -> void:
-	var w := 460.0
+	var w := 400.0 if Game.touch else 460.0
 	var o := Vector2(size.x * 0.5 - w * 0.5, 20)
 	_box(Rect2(o, Vector2(w, 40)))
 	var f := -truck.global_basis.z
@@ -137,7 +144,8 @@ func _quest() -> void:
 	var th := _font.get_multiline_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17).y
 	var extra := (34.0 if not q.cargo.is_empty() else 0.0) + (24.0 if q.time_left >= 0.0 else 0.0)
 	_box(Rect2(o, Vector2(w, 72 + th + extra)))
-	_txt(o + Vector2(14, 62 + th + extra), "%s Tagebuch     Schritt %d von %d" % [Game.glyph("journal"), q.idx + 1, q.steps.size()], 14, Color(1, 1, 1, 0.6))
+	_txt(o + Vector2(14, 62 + th + extra), "%s     Schritt %d von %d" % ["Antippen: Tagebuch" if Game.touch else Game.glyph("journal") + " Tagebuch", q.idx + 1, q.steps.size()], 14, Color(1, 1, 1, 0.6))
+	zones.append([Rect2(o, Vector2(w, 72 + th + extra)), "journal"])
 	_txt(o + Vector2(14, 26), q.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, w - 28)
 	draw_multiline_string(_font, o + Vector2(14, 50), st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17)
 	var y := 48.0 + th
@@ -155,7 +163,7 @@ func _radio() -> void:
 	if radio == null or radio.shown <= 0.0:
 		return
 	var a := clampf(radio.shown, 0.0, 1.0)
-	var o := Vector2(20, size.y - 96)
+	var o := Vector2(size.x * 0.5 - 180, 112) if Game.touch else Vector2(20, size.y - 96)
 	_box(Rect2(o, Vector2(360, 76)), Color(0.13, 0.08, 0.04, 0.66 * a))
 	if radio.state == CarRadio.OFF:
 		_txt(o + Vector2(16, 45), "Radio aus", 18, Color(1, 1, 1, a))
@@ -174,18 +182,29 @@ func fade_banner() -> void:
 
 func _prompts() -> void:
 	var p := ""
+	var act := ""
 	if truck.flipped_t > 1.5:
-		p = "%s Auto aufrichten" % Game.glyph("interact")
+		p = ("%s Auto aufrichten" % Game.glyph("interact")).strip_edges()
+		act = "interact"
 	elif quests.prompt != "":
 		p = quests.prompt
+		act = quests.prompt_action
 	elif place_prompt != "":
 		p = place_prompt
+		act = "interact"
 	elif truck.fuel <= 0.0:
+		act = "pause"
 		p = "Tank leer: %s Pause, dann abschleppen lassen" % Game.glyph("pause")
-	var cy := size.y - 110.0
+	var cy := size.y - (196.0 if Game.touch else 110.0)
 	if p != "":
 		var w := _font.get_string_size(p, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 44
-		_box(Rect2(size.x * 0.5 - w * 0.5, cy - 30, w, 44))
+		var pr := Rect2(size.x * 0.5 - w * 0.5, cy - 30, w, 44)
+		if Game.touch and act != "":
+			pr = pr.grow(8.0)
+			draw_style_box(UiKit.style(Color(UiKit.ACCENT, 0.92), 14, 0, UiKit.PAPER), pr)
+			zones.append([pr, act])
+		else:
+			_box(pr)
 		_txt(Vector2(size.x * 0.5 - w * 0.5, cy), p, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, w)
 		if quests.hold > 0.0:
 			draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 8, cy + 6, (w - 16) * clampf(quests.hold, 0, 1), 5), UiKit.GOLD)
@@ -198,12 +217,21 @@ func _prompts() -> void:
 		_txt(Vector2(size.x * 0.5 - w * 0.5, y), t.t, 18, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_CENTER, w)
 		y -= 38.0
 	if quests.radio != null:
-		var o := Vector2(size.x - 440, 20)
+		# Ohne laufenden Auftrag ist links Platz, rechts liegen beim Tippen die Knöpfe
+		var o := Vector2(20, 96) if Game.touch else Vector2(size.x - 440, 20)
 		var th := _font.get_multiline_string_size(quests.radio.text, HORIZONTAL_ALIGNMENT_LEFT, 392, 17).y
-		_box(Rect2(o, Vector2(420, 96 + th)), Color(0.25, 0.12, 0.05, 0.85))
+		_box(Rect2(o, Vector2(420, (128.0 if Game.touch else 96.0) + th)), Color(0.25, 0.12, 0.05, 0.85))
 		_txt(o + Vector2(14, 28), "Funkspruch: " + quests.radio.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 392)
 		draw_multiline_string(_font, o + Vector2(14, 54), quests.radio.text, HORIZONTAL_ALIGNMENT_LEFT, 392, 17)
-		_txt(o + Vector2(14, 78 + th), "%s Annehmen   %s Ablehnen   %d Münzen" % [Game.glyph("interact"), Game.glyph("decline"), quests.radio.reward], 17)
+		if Game.touch:
+			for b: Array in [[14.0, "Annehmen", "interact", UiKit.ACCENT], [160.0, "Ablehnen", "decline", Color(1, 1, 1, 0.16)]]:
+				var r := Rect2(o + Vector2(b[0], 66 + th), Vector2(134, 48))
+				draw_style_box(UiKit.style(b[3], 12, 0, UiKit.PAPER), r)
+				_txt(r.position + Vector2(0, 31), b[1], 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 134)
+				zones.append([r, b[2]])
+			_txt(o + Vector2(306, 97 + th), "%d Münzen" % quests.radio.reward, 17)
+		else:
+			_txt(o + Vector2(14, 78 + th), "%s Annehmen   %s Ablehnen   %d Münzen" % [Game.glyph("interact"), Game.glyph("decline"), quests.radio.reward], 17)
 	if not _banner.is_empty():
 		var a := clampf(float(_banner.l), 0, 1)
 		var lines: Array = _banner.lines
@@ -212,4 +240,7 @@ func _prompts() -> void:
 		_box(r, Color(0.97, 0.91, 0.78, 0.94 * a))
 		_txt(r.position + Vector2(0, 44), _banner.title, 28, Color(UiKit.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 580)
 		for i in lines.size():
-			_txt(r.position + Vector2(16, 78 + i * 28), lines[i], 19, Color(UiKit.INK, a), HORIZONTAL_ALIGNMENT_CENTER, 548)
+			var fs := 19
+			while fs > 13 and _font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 548.0:
+				fs -= 1
+			_txt(r.position + Vector2(16, 78 + i * 28), lines[i], fs, Color(UiKit.INK, a), HORIZONTAL_ALIGNMENT_CENTER, 548)

@@ -23,13 +23,14 @@ static func style(c: Color, radius := 10, pad := 12, border := Color.TRANSPARENT
 static func theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 20
+	var pad := 14 if Game.touch else 10
 	t.set_color("font_color", "Label", INK)
 	t.set_stylebox("panel", "PanelContainer", style(PAPER, 16, 26, INK.lightened(0.2)))
-	t.set_stylebox("normal", "Button", style(Color(0.88, 0.79, 0.61), 8, 10))
-	t.set_stylebox("hover", "Button", style(Color(0.93, 0.80, 0.55), 8, 10))
-	t.set_stylebox("pressed", "Button", style(ACCENT.darkened(0.15), 8, 10))
-	t.set_stylebox("focus", "Button", style(Color.TRANSPARENT, 8, 10, ACCENT))
-	t.set_stylebox("disabled", "Button", style(Color(0.88, 0.82, 0.70, 0.5), 8, 10))
+	t.set_stylebox("normal", "Button", style(Color(0.88, 0.79, 0.61), 8, pad))
+	t.set_stylebox("hover", "Button", style(Color(0.93, 0.80, 0.55), 8, pad))
+	t.set_stylebox("pressed", "Button", style(ACCENT.darkened(0.15), 8, pad))
+	t.set_stylebox("focus", "Button", style(Color.TRANSPARENT, 8, pad, ACCENT))
+	t.set_stylebox("disabled", "Button", style(Color(0.88, 0.82, 0.70, 0.5), 8, pad))
 	for s: String in ["font_color", "font_hover_color", "font_focus_color"]:
 		t.set_color(s, "Button", INK)
 	t.set_color("font_pressed_color", "Button", PAPER)
@@ -53,6 +54,8 @@ static func button(text: String, f: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if Game.touch:
+		b.mouse_filter = Control.MOUSE_FILTER_PASS      # sonst lässt sich über Knöpfen nicht wischen
 	b.pressed.connect(func() -> void:
 		Game.sfx("click")
 		f.call())
@@ -75,7 +78,22 @@ static func window(root: Control, width: float, dim := 0.45) -> VBoxContainer:
 	cc.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
-	p.add_child(v)
+	if not Game.touch:
+		p.add_child(v)
+		return v
+	# Kleiner Bildschirm: Was nicht hineinpasst, lässt sich wischen
+	var s := ScrollContainer.new()
+	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	s.scroll_deadzone = 12
+	p.add_child(s)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.add_child(v)
+	var adapt := func() -> void:
+		var want := v.get_combined_minimum_size()
+		s.custom_minimum_size = Vector2(maxf(width - 52.0, want.x), minf(want.y, root.get_viewport_rect().size.y - 76.0))
+	v.minimum_size_changed.connect(adapt)
+	v.resized.connect(adapt)
+	root.resized.connect(adapt)
 	return v
 
 

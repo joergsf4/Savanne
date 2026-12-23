@@ -31,6 +31,9 @@ func setup() -> void:
 	var sum := UiKit.label("Tag %d     %d erledigt     Ansehen %d     %d Münzen" % [Game.day, Game.done_count, Game.rep, Game.money], 18)
 	sum.autowrap_mode = TextServer.AUTOWRAP_OFF
 	head.add_child(sum)
+	if Game.touch:
+		head.add_theme_constant_override("separation", 24)
+		head.add_child(UiKit.button("Schließen", func() -> void: closed.emit()))
 	var book := HBoxContainer.new()
 	book.add_theme_constant_override("separation", 16)
 	v.add_child(book)
@@ -43,14 +46,15 @@ func setup() -> void:
 	_page.add_theme_constant_override("separation", 9)
 	_scroll = _page.get_parent() as ScrollContainer
 	_fill(list)
-	v.add_child(UiKit.label("Hoch / runter: Auftrag wählen     %s Öffnen und annehmen     %s Schließen" % (["[A]", "[B]"] if Game.using_pad else ["[Enter]", Game.glyph("journal")]), 15, Color(UiKit.INK, 0.65)))
+	if not Game.touch:
+		v.add_child(UiKit.label("Hoch / runter: Auftrag wählen     %s Öffnen und annehmen     %s Schließen" % (["[A]", "[B]"] if Game.using_pad else ["[Enter]", Game.glyph("journal")]), 15, Color(UiKit.INK, 0.65)))
 	if not rows.is_empty():
 		rows[0].grab_focus()
 
 
 func _pane(p: Node, w: float) -> VBoxContainer:
 	var s := ScrollContainer.new()
-	s.custom_minimum_size = Vector2(w, HEIGHT)
+	s.custom_minimum_size = Vector2(w, minf(HEIGHT, get_viewport_rect().size.y - 175.0) if Game.touch else HEIGHT)
 	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	s.follow_focus = true
 	p.add_child(s)

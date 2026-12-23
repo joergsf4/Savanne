@@ -27,6 +27,16 @@ const HELP := [
 	["Karte / Pause", "View / Menu", "M / Esc"],
 ]
 
+const TOUCH_HELP := [
+	["Lenken", "Links unten: Daumen aufs Lenkrad legen und zur Seite ziehen."],
+	["Gas und Bremse", "Rechts unten. Je weiter oben du drückst, desto kräftiger. Rückwärts: im Stand loslassen und die Bremse erneut drücken."],
+	["Hinweistafel antippen", "Unten in der Mitte erscheint, was gerade geht, etwa Aufträge, Einladen oder Helfen. Steht dort „halten“, den Finger liegen lassen."],
+	["Umsehen", "Auf der freien Fläche wischen."],
+	["Antrieb", "2H für die Piste, 4H fürs Gelände, 4L für Schlamm und Steigungen. Sperren helfen beim Freikommen."],
+	["Winde", "Erscheint, wenn ein Ankerpunkt in Reichweite ist. Danach Einziehen oder Nachgeben halten."],
+	["Radio", "Antippen: an, nächster Sender. Halten: aus."],
+]
+
 var pause := false
 var _v: VBoxContainer
 var _seed: LineEdit
@@ -61,9 +71,18 @@ func _main() -> void:
 		if Game.has_save():
 			_v.add_child(UiKit.button("Fortsetzen", func() -> void: load_save.emit()))
 		_v.add_child(UiKit.button("Neues Spiel", _new))
-		_v.add_child(UiKit.label("Startzahl der Karte (gleiche Zahl, gleiche Welt)", 16))
+		if not Game.touch:
+			_v.add_child(UiKit.label("Startzahl der Karte (gleiche Zahl, gleiche Welt)", 16))
 		_seed = LineEdit.new()
 		_seed.text = str(randi() % 100000)
+		if Game.touch:
+			# Ohne Bildschirmtastatur: antippen würfelt eine neue Karte
+			_seed.visible = false
+			var dice := UiKit.button("Karte %s (antippen: andere)" % _seed.text, func() -> void: pass)
+			dice.pressed.connect(func() -> void:
+				_seed.text = str(randi() % 100000)
+				dice.text = "Karte %s (antippen: andere)" % _seed.text)
+			_v.add_child(dice)
 		_v.add_child(_seed)
 		_v.add_child(UiKit.button("Savanne anschauen", func() -> void: watch.emit()))
 	_v.add_child(UiKit.button("Steuerung", _help))
@@ -83,6 +102,12 @@ func _new() -> void:
 func _help() -> void:
 	_clear()
 	_v.add_child(UiKit.label("Steuerung", 30, UiKit.ACCENT))
+	if Game.touch:
+		for r: Array in TOUCH_HELP:
+			_v.add_child(UiKit.label(r[0], 19, UiKit.ACCENT))
+			_v.add_child(UiKit.label(r[1], 17))
+		_v.add_child(UiKit.button("Zurück", _main))
+		return
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 26)
@@ -115,6 +140,9 @@ func _options(focus := 0) -> void:
 			_opt(3)),
 		UiKit.button("Zurück", _main),
 	]
+	if Game.small and not bool(JavaScriptBridge.eval("!!(document.fullscreenEnabled || document.webkitFullscreenEnabled)", true)):
+		b[3].visible = false
+		_v.add_child(UiKit.label("Vollbild auf dem iPhone: in Safari auf Teilen und „Zum Home-Bildschirm“ tippen, dann von dort starten. Die App hat einen eigenen Spielstand.", 16))
 	for x in b:
 		_v.add_child(x)
 	b[focus].grab_focus()

@@ -134,7 +134,7 @@ func _frame() -> void:
 	_top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_logo = UiKit.label("CozyTruck", 40, Color(1.0, 0.86, 0.62))
-	_hint = UiKit.label("Taste drücken", 22, Color(1.0, 0.95, 0.86))
+	_hint = UiKit.label("Antippen" if Game.touch else "Taste drücken", 22, Color(1.0, 0.95, 0.86))
 	for l: Label in [_logo, _hint]:
 		l.autowrap_mode = TextServer.AUTOWRAP_OFF
 		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
@@ -808,4 +808,4 @@ func _stars() -> Callable:
 		cam.fov = lerpf(50.0, 60.0, e)
 		var from := _rel(lerpf(4.5, 1.5, k), lerpf(1.0, 2.6, k) + e * 2.0, lerpf(-5.0, -8.5, k))
 		var d := Basis(Vector3.UP, _hd) * Vector3.FORWARD
-		_look(from, _pos() + Vector3(0, 1.1 + e * 5.0, 0) + d * (4.0 + 6.0 * e), dt)
+		_look(from, _pos() + Vector3(0, 1.1 + e * 9.5, 0) + d * (4.0 + 6.0 * e), dt)

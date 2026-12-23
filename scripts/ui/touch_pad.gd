@@ -1,0 +1,267 @@
+class_name TouchPad
+extends Control
+## Bedienung mit den Fingern: links Lenkrad, rechts Pedale, oben Knöpfe.
+## Wischen auf der freien Fläche dreht die Kamera, die Hinweistafel des HUD ist antippbar.
+
+const GAP := 10.0
+const BTN := 62.0
+const WHEEL_R := 98.0
+const INK := Color(0.13, 0.08, 0.04, 0.55)
+const TOP := [["pause", "map", "journal", "camera", "radio"], ["drive_mode", "locks", "lights", "winch"]]
+const NAMES := {"pause": "Pause", "map": "Karte", "journal": "Buch", "camera": "Kamera", "radio": "Radio", "drive_mode": "Antrieb", "locks": "Sperren", "lights": "Licht", "winch": "Winde", "handbrake": "Hand", "reel_in": "Einziehen", "reel_out": "Nachgeben"}
+
+var hud: Hud
+var truck: Truck
+var cam: ChaseCamera
+var steer := 0.0
+var gas := 0.0
+var brake := 0.0
+var _fingers := {}            ## Finger -> Rolle
+var _font: Font
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = ThemeDB.fallback_font
+
+
+func _exit_tree() -> void:
+	release_all()
+
+
+func active() -> bool:
+	return Game.touch and Game.playing and not get_tree().paused and is_instance_valid(truck)
+
+
+func _process(_dt: float) -> void:
+	visible = active()
+	if not visible:
+		release_all()
+		return
+	if size.x < size.y:
+		Game.tap("pause")         # hochkant gehalten: die Seite bittet ums Drehen
+		return
+	steer = move_toward(steer, 0.0, _dt * 5.0) if not "steer" in _fingers.values() else steer
+	queue_redraw()
+
+
+func wheel_pos() -> Vector2:
+	return Vector2(148.0, size.y - 132.0)
+
+
+func pedal(role: String) -> Rect2:
+	if role == "throttle":
+		return Rect2(size.x - 126.0, size.y - 194.0, 100.0, 170.0)
+	return Rect2(size.x - 244.0, size.y - 164.0, 100.0, 140.0)
+
+
+## Alle gerade sichtbaren Knöpfe mit ihrer Fläche
+func buttons() -> Dictionary:
+	var d := {}
+	for row in TOP.size():
+		var x := size.x - 20.0 - BTN
+		for id: String in TOP[row]:
+			if id == "winch" and not truck.winch.attached and truck.winch.candidate.is_empty():
+				continue
+			d[id] = Rect2(x, 18.0 + row * (BTN + GAP), BTN, BTN)
+			x -= BTN + GAP
+	d["handbrake"] = Rect2(size.x - 330.0, size.y - 92.0, 68.0, 68.0)
+	if truck.winch.attached:
+		d["reel_in"] = Rect2(size.x - 126.0, size.y - 268.0, 100.0, 60.0)
+		d["reel_out"] = Rect2(size.x - 244.0, size.y - 268.0, 100.0, 60.0)
+	return d
+
+
+func _role(p: Vector2) -> String:
+	if hud != null:
+		for z: Array in hud.zones:
+			if (z[0] as Rect2).grow(12.0).has_point(p):
+				return z[1]
+	var b := buttons()
+	for id: String in b:
+		if (b[id] as Rect2).grow(GAP * 0.5).has_point(p):
+			return id
+	for id: String in ["throttle", "brake"]:
+		if pedal(id).grow(9.0).has_point(p) or p.y > pedal(id).end.y and absf(p.x - pedal(id).get_center().x) < 59.0:
+			return id
+	if p.distance_to(wheel_pos()) < WHEEL_R + 55.0 or p.x < 300.0 and p.y > size.y - 200.0:
+		return "steer"
+	return "look"
+
+
+func _input(e: InputEvent) -> void:
+	if not active():
+		return
+	var t := e as InputEventScreenTouch
+	var d := e as InputEventScreenDrag
+	if t != null:
+		if t.pressed:
+			_down(t.index, t.position)
+		else:
+			_up(t.index)
+		get_viewport().set_input_as_handled()
+	elif d != null and _fingers.has(d.index):
+		var role: String = _fingers[d.index]
+		if role == "look":
+			cam.look(d.relative * 0.005)
+		else:
+			_hold(role, d.position)
+		get_viewport().set_input_as_handled()
+
+
+func _down(i: int, p: Vector2) -> void:
+	_up(i)
+	var role := _role(p)
+	if role in ["steer", "throttle", "brake"] and role in _fingers.values():
+		role = "look"
+	_fingers[i] = role
+	if role in ["steer", "throttle", "brake"]:
+		_hold(role, p)
+	elif role != "look":
+		Game.act(role, true)
+
+
+func _up(i: int) -> void:
+	if not _fingers.has(i):
+		return
+	var role: String = _fingers[i]
+	_fingers.erase(i)
+	match role:
+		"steer":
+			Input.action_release("steer_left")
+			Input.action_release("steer_right")
+		"throttle":
+			gas = 0.0
+			Input.action_release(role)
+		"brake":
+			brake = 0.0
+			Input.action_release(role)
+		"look":
+			pass
+		_:
+			Game.act(role, false)
+
+
+## Lenkrad: Abstand zur Mitte. Pedale: weiter oben heißt mehr Druck.
+func _hold(role: String, p: Vector2) -> void:
+	if role == "steer":
+		var x := (p.x - wheel_pos().x) / WHEEL_R
+		steer = clampf(signf(x) * maxf(absf(x) - 0.08, 0.0) / 0.92, -1.0, 1.0)
+		Input.action_press("steer_right", maxf(steer, 0.0))
+		Input.action_press("steer_left", maxf(-steer, 0.0))
+		return
+	var r := pedal(role)
+	var v := clampf(lerpf(0.3, 1.0, (r.end.y - 15.0 - p.y) / (r.size.y * 0.7)), 0.3, 1.0)
+	if role == "throttle":
+		gas = v
+	else:
+		brake = v
+	Input.action_press(role, v)
+
+
+func release_all() -> void:
+	for i: int in _fingers.keys():
+		_up(i)
+	steer = 0.0
+
+
+func _draw() -> void:
+	if not is_instance_valid(truck):
+		return
+	_draw_wheel()
+	_draw_pedal("throttle", "Gas", gas, Color(0.55, 0.80, 0.42))
+	_draw_pedal("brake", "Rückwärts" if truck.forward_speed() < -0.3 else "Bremse", brake, Color(0.95, 0.45, 0.28))
+	var b := buttons()
+	for id: String in b:
+		_draw_button(id, b[id])
+
+
+func _draw_wheel() -> void:
+	var c := wheel_pos()
+	draw_circle(c, WHEEL_R + 8.0, Color(INK, 0.32), true, -1.0, true)
+	draw_arc(c, WHEEL_R - 9.0, 0, TAU, 64, Color(UiKit.INK, 0.9), 22.0, true)
+	draw_arc(c, WHEEL_R - 9.0, 0, TAU, 64, Color(UiKit.PAPER, 0.75), 15.0, true)
+	var a := steer * 1.9
+	for s: float in [0.0, PI * 0.5, PI]:
+		draw_line(c, c + Vector2.from_angle(a + s) * (WHEEL_R - 17.0), Color(UiKit.PAPER, 0.65), 13.0, true)
+	draw_circle(c, 25.0, Color(UiKit.ACCENT, 0.9), true, -1.0, true)
+	var m := Vector2.from_angle(a - PI * 0.5)
+	draw_line(c + m * (WHEEL_R - 17.0), c + m * (WHEEL_R - 1.0), UiKit.ACCENT, 9.0, true)
+
+
+func _draw_pedal(role: String, text: String, v: float, col: Color) -> void:
+	var r := pedal(role)
+	draw_style_box(UiKit.style(INK, 16, 0, Color(UiKit.PAPER, 0.75)), r)
+	if v > 0.0:
+		var h := (r.size.y - 12.0) * v
+		draw_style_box(UiKit.style(Color(col, 0.75), 11, 0), Rect2(r.position.x + 6.0, r.end.y - 6.0 - h, r.size.x - 12.0, h))
+	for i in 4:
+		var y := r.position.y + 28.0 + i * (r.size.y - 84.0) / 3.0
+		draw_line(Vector2(r.position.x + 24.0, y), Vector2(r.end.x - 24.0, y), Color(UiKit.PAPER, 0.4), 4.0, true)
+	draw_string(_font, Vector2(r.position.x, r.end.y - 16.0), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, UiKit.PAPER)
+
+
+func _draw_button(id: String, r: Rect2) -> void:
+	var on := id in _fingers.values()
+	match id:
+		"locks":
+			on = on or truck.dt_train.lock > 0
+		"lights":
+			on = on or truck.lights
+		"winch":
+			on = on or truck.winch.attached
+		"drive_mode":
+			on = on or truck.dt_train.mode != Drivetrain.Mode.H2
+	draw_style_box(UiKit.style(Color(UiKit.ACCENT, 0.85) if on else INK, 14, 0, Color(UiKit.PAPER, 0.55)), r)
+	var c := r.get_center() - Vector2(0, 9)
+	var k := UiKit.PAPER
+	match id:
+		"pause":
+			draw_rect(Rect2(c + Vector2(-9, -11), Vector2(6, 22)), k)
+			draw_rect(Rect2(c + Vector2(3, -11), Vector2(6, 22)), k)
+		"map":
+			for i in 3:
+				var x := -15.0 + i * 10.0
+				var a := 4.0 if i % 2 == 0 else -4.0
+				draw_polyline(PackedVector2Array([c + Vector2(x, -8 - a), c + Vector2(x + 10, -8 + a), c + Vector2(x + 10, 8 + a), c + Vector2(x, 8 - a), c + Vector2(x, -8 - a)]), k, 2.2, true)
+		"journal":
+			draw_rect(Rect2(c + Vector2(-13, -10), Vector2(26, 20)), k, false, 2.4)
+			draw_line(c + Vector2(0, -10), c + Vector2(0, 10), k, 2.4)
+			for y: float in [-4.0, 2.0]:
+				draw_line(c + Vector2(-9, y), c + Vector2(-4, y), k, 1.8)
+				draw_line(c + Vector2(4, y), c + Vector2(9, y), k, 1.8)
+		"camera":
+			draw_rect(Rect2(c + Vector2(-14, -7), Vector2(28, 18)), k, false, 2.4)
+			draw_rect(Rect2(c + Vector2(-6, -12), Vector2(12, 5)), k)
+			draw_arc(c + Vector2(0, 2), 5.5, 0, TAU, 20, k, 2.4, true)
+		"radio":
+			draw_rect(Rect2(c + Vector2(-14, -5), Vector2(28, 16)), k, false, 2.4)
+			draw_line(c + Vector2(-9, -5), c + Vector2(8, -14), k, 2.2, true)
+			draw_arc(c + Vector2(-6, 3), 4.0, 0, TAU, 16, k, 2.0, true)
+			draw_line(c + Vector2(3, 3), c + Vector2(10, 3), k, 2.0)
+		"lights":
+			draw_arc(c + Vector2(2, 0), 10.0, -PI * 0.5, PI * 0.5, 16, k, 2.6, true)
+			draw_line(c + Vector2(2, -10), c + Vector2(2, 10), k, 2.6)
+			for y: float in [-7.0, 0.0, 7.0]:
+				draw_line(c + Vector2(-3, y), c + Vector2(-12, y + 2.0), k, 2.2, true)
+		"locks":
+			draw_rect(Rect2(c + Vector2(-9, -2), Vector2(18, 13)), k)
+			draw_arc(c + Vector2(0, -2), 6.5, PI, TAU, 16, k, 2.8, true)
+		"winch":
+			draw_line(c + Vector2(0, -13), c + Vector2(0, -1), k, 2.6, true)
+			draw_arc(c + Vector2(-1, 5), 7.0, -PI * 0.4, PI, 16, k, 3.2, true)
+		"drive_mode":
+			draw_string(_font, c + Vector2(-26, 8), truck.dt_train.mode_name(), HORIZONTAL_ALIGNMENT_CENTER, 52, 22, k)
+		"handbrake":
+			draw_arc(c, 12.0, 0, TAU, 24, k, 2.4, true)
+			draw_string(_font, c + Vector2(-12, 6), "P", HORIZONTAL_ALIGNMENT_CENTER, 24, 17, k)
+		"reel_in":
+			draw_polyline(PackedVector2Array([c + Vector2(-9, -8), c + Vector2(0, 3), c + Vector2(9, -8)]), k, 3.0, true)
+			draw_line(c + Vector2(-10, 8), c + Vector2(10, 8), k, 3.0)
+		"reel_out":
+			draw_polyline(PackedVector2Array([c + Vector2(-9, 4), c + Vector2(0, -7), c + Vector2(9, 4)]), k, 3.0, true)
+	var t: String = NAMES[id]
+	if id == "locks" and truck.dt_train.lock > 0:
+		t = ["", "Mitte", "M + H"][truck.dt_train.lock]
+	draw_string(_font, Vector2(r.position.x - 4.0, r.end.y - 7.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 8.0, 14, k)

@@ -17,6 +17,13 @@ func _process(_d: float) -> void:
 		queue_redraw()
 
 
+func _gui_input(e: InputEvent) -> void:
+	var b := e as InputEventMouseButton
+	if b != null and b.pressed and b.button_index == MOUSE_BUTTON_LEFT:
+		accept_event()
+		Game.tap("map")
+
+
 func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.10, 0.06, 0.03, 0.6))
@@ -68,4 +75,4 @@ func _draw() -> void:
 		var b := a.orthogonal()
 		draw_colored_polygon(PackedVector2Array([c + a * 15, c - a * 9 + b * 9, c - a * 9 - b * 9]), Color.WHITE)
 		draw_colored_polygon(PackedVector2Array([c + a * 11, c - a * 7 + b * 6, c - a * 7 - b * 6]), Color(0.75, 0.12, 0.06))
-	draw_string(f, o + Vector2(-200, s + 34), "Durchgezogen: Piste   Gestrichelt: Fahrspur   Zapfsäule: günstig tanken   %s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")], HORIZONTAL_ALIGNMENT_CENTER, s + 400, 16, UiKit.PAPER)
+	draw_string(f, o + Vector2(-200, s + 34), "Durchgezogen: Piste   Gestrichelt: Fahrspur   Zapfsäule: günstig tanken   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")]), HORIZONTAL_ALIGNMENT_CENTER, s + 400, 16, UiKit.PAPER)

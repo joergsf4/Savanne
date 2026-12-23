@@ -20,6 +20,8 @@ const KEYS := [
 var env := Environment.new()
 var sun := DirectionalLight3D.new()
 var _sky := ShaderMaterial.new()
+var _clouds := Clouds.new()
+var _night := NightSky.new()
 var _t := 0.0
 ## WebGL addiert das Sonnenlicht erst nach der Farbumrechnung, deshalb wirkt es dort stärker
 var _gl := RenderingServer.get_current_rendering_method() == "gl_compatibility"
@@ -71,11 +73,17 @@ func _ready() -> void:
 		env.adjustment_contrast = 0.96
 		env.adjustment_saturation = 0.82
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 160.0
+		sun.directional_shadow_max_distance = 90.0 if Game.small else 160.0
 	if _gl:
 		sun.shadow_normal_bias = 3.0
 		sun.shadow_bias = 0.2
 	add_child(sun)
+	add_child(_clouds)
+	add_child(_night)
+	_sky.set_shader_parameter("milky", _night.milky())
+	if _gl:
+		_sky.set_shader_parameter("night_gain", 1.9)
+		_night.mat.set_shader_parameter("gain", 1.8)
 	apply()
 
 
@@ -88,6 +96,11 @@ func _process(dt: float) -> void:
 	if _t <= 0.0:
 		_t = 0.2
 		apply()
+	var turn := NightSky.turn(Game.day, Game.clock)
+	_night.basis = turn
+	_sky.set_shader_parameter("galaxy", NightSky.galaxy(turn))
+	_clouds.feed(_sky)
+	_clouds.feed(_night.mat)
 
 
 func apply() -> void:
@@ -119,7 +132,14 @@ func apply() -> void:
 	env.fog_light_color = hor.lerp(top, 0.18)
 	var dark := 1.0 - smoothstep(5.2, 6.3, h) if h < 12.0 else smoothstep(18.2, 19.3, h)
 	var glow: Color = (a[6] as Color).lerp(b[6], t)
-	var mats: Array[ShaderMaterial] = [_sky]
+	# Beim Laden kurz sichtbar, damit der Shader nicht erst in der ersten Nacht übersetzt wird
+	_night.visible = dark > 0.01 or _clouds.ready_maps == 0
+	var moon := Vector3(-dir.x, maxf(-dir.y, 0.25), -dir.z).normalized()
+	# Kurz nach Sonnenuntergang leuchten die Wolken noch von unten
+	_clouds.light = moon if dark > 0.5 else Vector3(dir.x, maxf(dir.y, -0.03), dir.z).normalized()
+	# Nachts lösen sich die Haufenwolken auf und geben die Sterne frei
+	_clouds.amount = (0.40 + 0.27 * sin((Game.day * 24.0 + h) * 0.45)) * lerpf(1.0, 0.35, dark)
+	var mats: Array[ShaderMaterial] = [_sky, _night.mat]
 	if Game.terrain != null and is_instance_valid(Game.terrain):
 		mats.append_array(Game.terrain.water_mats)
 	for m in mats:
@@ -129,11 +149,12 @@ func apply() -> void:
 		m.set_shader_parameter("sun_col", col)
 		m.set_shader_parameter("sun_dir", dir)
 		m.set_shader_parameter("stars", dark)
-		m.set_shader_parameter("cloud_t", (Game.day * 24.0 + h) * 0.22)
-		m.set_shader_parameter("cloud_amount", 0.5 + 0.35 * sin((Game.day * 24.0 + h) * 0.45))
+		m.set_shader_parameter("moon_dir", moon)
+		m.set_shader_parameter("cloud_lift", lerpf(2.1, 2.6, dark) if _gl else 1.0)
+		_clouds.feed(m)
 	_sky.set_shader_parameter("bounce", (a[7] as Color).lerp(b[7], t))
 	var cl := col.srgb_to_linear() * sun.light_energy * clampf(light.y * 1.6, 0.15, 1.0) * 0.42 + hor.srgb_to_linear() * 0.45
-	for m in mats.slice(1):
+	for m in mats.slice(2):
 		m.set_shader_parameter("light", Vector3(cl.r, cl.g, cl.b))
 		m.set_shader_parameter("fog_col", env.fog_light_color)
 	for l in get_tree().get_nodes_in_group("night_light"):

@@ -4,7 +4,6 @@ extends Node3D
 
 const CH := 64                 ## Rasterzellen je Chunk
 const GT := 32.0               ## Kantenlänge einer Graskachel
-const GRASS_R := 3
 const VIS := {"acacia": 1700.0, "baobab": 1900.0, "deadtree": 900.0, "termite": 550.0, "rock": 750.0, "bush": 520.0, "palm": 1100.0, "reed": 260.0}
 
 var world: WorldGen
@@ -17,6 +16,7 @@ var _cols: Dictionary = {}
 var _grass: Dictionary = {}
 var _grass_noise := FastNoiseLite.new()
 var _t := 0.0
+var _grass_r := 2 if Game.small else 3
 
 
 func setup(w: WorldGen) -> void:
@@ -288,11 +288,11 @@ func anchors_near(p: Vector3, r: float) -> Array[Vector3]:
 func _update_grass(p: Vector3) -> void:
 	var c := Vector2i(floori(p.x / GT), floori(p.z / GT))
 	for k: Vector2i in _grass.keys():
-		if maxi(absi(k.x - c.x), absi(k.y - c.y)) > GRASS_R + 1:
+		if maxi(absi(k.x - c.x), absi(k.y - c.y)) > _grass_r + 1:
 			(_grass[k] as Node).queue_free()
 			_grass.erase(k)
 	var made := 0
-	for ring in GRASS_R + 1:
+	for ring in _grass_r + 1:
 		for y in range(-ring, ring + 1):
 			for x in range(-ring, ring + 1):
 				if maxi(absi(x), absi(y)) != ring:

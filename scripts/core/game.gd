@@ -24,6 +24,9 @@ var demo := false               ## Vorführung im Titel läuft, es wird nichts g
 var auto_test := false
 var test_save := false
 var using_pad := true
+var touch := false              ## Bedienung mit den Fingern
+var small := false              ## Handy oder Tablet im Browser: sparsames Bild
+var _hide_cb: JavaScriptObject
 
 var seed_value := 1
 var money := 150
@@ -42,6 +45,14 @@ func _ready() -> void:
 	_setup_input()
 	if OS.has_feature("web"):
 		using_pad = not Input.get_connected_joypads().is_empty()
+		small = bool(JavaScriptBridge.eval("navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches", true))
+		touch = small and not using_pad
+		# Handys beenden Seiten im Hintergrund ohne Vorwarnung
+		_hide_cb = JavaScriptBridge.create_callback(_hidden)
+		JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", _hide_cb)
+		JavaScriptBridge.get_interface("window").addEventListener("pagehide", _hide_cb)
+	get_window().size_changed.connect(fit)
+	fit()
 	if FileAccess.file_exists(SET_PATH):
 		var f := FileAccess.open(SET_PATH, FileAccess.READ)
 		var d: Variant = f.get_var()
@@ -53,8 +64,60 @@ func _ready() -> void:
 func _input(e: InputEvent) -> void:
 	if e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf((e as InputEventJoypadMotion).axis_value) > 0.4):
 		using_pad = true
+		set_touch(false)
 	elif e is InputEventKey:
 		using_pad = false
+		set_touch(false)
+	elif e is InputEventScreenTouch:
+		using_pad = false
+		set_touch(true)
+
+
+func set_touch(on: bool) -> void:
+	if touch != on:
+		touch = on
+		fit()
+
+
+## Auf kleinen Bildschirmen müssen Schrift und Knöpfe größer sein als auf dem Rechner.
+func fit(px := Vector2.ZERO, dpr := 0.0) -> void:
+	var w := get_window()
+	if not touch:
+		w.content_scale_factor = 1.0
+		return
+	if px == Vector2.ZERO:
+		px = Vector2(w.size)
+	if dpr <= 0.0:
+		dpr = maxf(DisplayServer.screen_get_scale(), 1.0)
+	if px.x < px.y:
+		return
+	var base := minf(px.x / 1600.0, px.y / 900.0)
+	# k: Breite einer Einheit in Bildschirmpunkten
+	var k := minf(0.65, minf(px.y / dpr / 520.0, px.x / dpr / 1180.0))
+	w.content_scale_factor = maxf(k * dpr / base, 1.0)
+
+
+## Drückt eine Aktion so, als käme sie von einer Taste
+func act(a: String, on: bool) -> void:
+	var e := InputEventAction.new()
+	e.action = a
+	e.pressed = on
+	e.strength = 1.0 if on else 0.0
+	Input.parse_input_event(e)
+
+
+func tap(a: String) -> void:
+	act(a, true)
+	act(a, false)
+
+
+func _hidden(_args: Array) -> void:
+	if not playing:
+		return
+	save_game()
+	JavaScriptBridge.force_fs_sync()
+	if touch and not get_tree().paused:
+		tap("pause")
 
 
 func toast(t: String) -> void:
@@ -148,6 +211,8 @@ func read_save(path := "") -> Dictionary:
 func glyph(action: String) -> String:
 	var pad := {"interact": "A", "handbrake": "B", "winch": "X", "camera": "Y", "reel_in": "RB", "reel_out": "LB", "map": "View", "journal": "R3", "radio": "L3", "pause": "Menu", "decline": "B"}
 	var key := {"interact": "E", "handbrake": "Leertaste", "winch": "F", "camera": "C", "reel_in": "R", "reel_out": "V", "map": "M", "journal": "T", "radio": "B", "pause": "Esc", "decline": "N"}
+	if touch:
+		return str({"winch": "[Winde]", "reel_in": "[Einziehen]", "reel_out": "[Nachgeben]", "map": "[Karte]", "journal": "[Buch]", "radio": "[Radio]", "pause": "[Pause]"}.get(action, ""))
 	return "[%s]" % (pad if using_pad else key).get(action, "?")
 
 
