@@ -23,6 +23,7 @@ const BASE := {
 	"hitch": Vector3(0, 0.20, 2.34), "tame": 1.0, "rack": Vector3.ZERO, "rack_scale": Vector3.ONE, "roof": false,
 	# Punkte an Bord: Fahrer, Mitfahrer der Reihe nach, Ladung je Lieferung
 	"driver": Vector3(-0.4, 0.74, 0.1), "seats": [Vector3(0.4, 0.74, 0.1), Vector3(0.35, 0.71, 0.84), Vector3(-0.40, 0.71, 0.84)],
+	"pet": Vector3(0.12, 0.04, 0), "pet_turn": 1.0,   ## liegendes Tier: Versatz zur Ladung, Kopfdrehung
 	"beds": [Vector3(0, 0.78, 1.38)], "eye_hood": Vector3(0, 1.12, -0.85), "eye": Vector3(-0.38, 1.235, 0.06), "look": -0.05, "cam": [7.4, 8.5, 11.0],
 	"lamps": Vector3(0.6, 0.6, -2.2), "dial": 140.0, "rev_top": 5000.0,
 	# Was hineinpasst: Fahrgast-Aufträge und Personen, Lieferungen und Gewicht
@@ -31,7 +32,7 @@ const BASE := {
 }
 
 const CARS := {
-	"gelaende": {"level": false},
+	"gelaende": {"level": false, "pet": Vector3(0.12, -0.08, 0.10)},
 	"motorrad": {
 		"name": "Motorrad", "short": "Motorrad", "cost": 900, "rep": 10,
 		"text": "Leichte Enduro für eilige Sachen. Kommt überall durch, wo der Weg schmal ist.",
@@ -58,7 +59,7 @@ const CARS := {
 		"boxes": [[Vector3(1.70, 0.62, 4.75), Vector3(0, 0.42, 0.08)], [Vector3(1.5, 1.05, 2.9), Vector3(0, 1.25, 0.75)]],
 		"tq": 0.92, "final": 4.2, "drag": 1.35, "tank": 70.0, "winch_at": Vector3(0, 0.36, -2.535), "hitch": Vector3(0, 0.20, 2.66),
 		"driver": Vector3(-0.4, 0.74, -0.08), "seats": [Vector3(0.4, 0.74, -0.08), Vector3(0.42, 0.96, 0.86), Vector3(-0.42, 0.96, 0.86), Vector3(0.42, 1.14, 1.68), Vector3(-0.42, 1.14, 1.68), Vector3(0.0, 1.14, 1.68)],
-		"beds": [Vector3(0, 0.66, 2.10)], "eye_hood": Vector3(0, 1.14, -1.02), "eye": Vector3(-0.38, 1.235, -0.12), "cam": [7.9, 8.9, 11.6],
+		"pet": Vector3(0.12, 0.04, 0.03), "pet_turn": 0.0, "beds": [Vector3(0, 0.66, 2.10)], "eye_hood": Vector3(0, 1.14, -1.02), "eye": Vector3(-0.38, 1.235, -0.12), "cam": [7.9, 8.9, 11.6],
 		"lamps": Vector3(0.6, 0.6, -2.38), "rides": 1, "people": 6, "loads": 1, "cargo": 150.0,
 		"best": ["safari"], "pace": 0.95, "calm": 0.62, "sound": [0.96, 1.0, "engine"],
 	},

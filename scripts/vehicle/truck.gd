@@ -784,7 +784,11 @@ func show_load(goods: Array, people: Array) -> void:
 		var n: Node3D
 		if goods[i] == "antelope":
 			var a := Models.animal("antelope")
-			a.scale = Vector3.ONE * 0.75
+			# Quer auf dem Boden, den Kopf zur Heckklappe: längs passten Hals und Hörner nicht hinein
+			a.scale = Vector3.ONE * 0.65
+			a.rotation.y = PI / 2.0
+			a.snug = true
+			a.snug_turn = spec.pet_turn
 			a.run_alone(7, true)
 			n = a
 		else:
@@ -792,6 +796,8 @@ func show_load(goods: Array, people: Array) -> void:
 			if bike:
 				n.scale = Vector3.ONE * 0.52
 		n.position = (spec.beds[i] as Vector3) - (spec.beds[0] as Vector3)
+		if n is Critter:
+			n.position += spec.pet
 		load_node.add_child(n)
 	for i in people.size():
 		_sit(i, int(people[i][0]), str(people[i][1]))

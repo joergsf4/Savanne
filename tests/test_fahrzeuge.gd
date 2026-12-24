@@ -70,7 +70,7 @@ func run() -> void:
 		_rules()
 		return
 	kind = which
-	for part: String in (a[2].split(",") if a.size() > 2 else ["stand", "tempo", "bremse", "kurve", "schlingern", "hang", "morast"]):
+	for part: String in (a[2].split(",") if a.size() > 2 else ["stand", "tier", "tempo", "bremse", "kurve", "schlingern", "hang", "morast"]):
 		await call("_" + part)
 	if kind == "motorrad" and a.size() < 3:
 		await _sturz()
@@ -108,6 +108,29 @@ func _stand() -> void:
 	runner.check(truck.global_position.distance_to(p) < 0.01 and lean() < 2.0, "%s steht ruhig: Höhe %.3f (Rad %.2f), Neigung %.1f Grad, Weg %.4f m" % [kind, truck.global_position.y, truck.spec.r, lean(), truck.global_position.distance_to(p)])
 	var up := truck.wheels.map(func(w: TruckWheel) -> float: return snappedf(w.comp, 0.001))
 	runner.check(absf(truck.global_position.y - float(truck.spec.r)) < 0.05, "Räder stehen auf dem Boden, Einfederung %s" % [up])
+
+
+## Eine verladene Antilope liegt, und ihre Hörner bleiben im Geländewagen und Bus unter dem Himmel
+func _tier() -> void:
+	if truck.bike:
+		return
+	truck.show_load(["antelope"], [])
+	var c: Critter = truck.load_node.get_child(truck.load_node.get_child_count() - 1)
+	var top := 0.0
+	var side := 0.0
+	var back := 0.0
+	for i in 900:
+		c.tick(1.0 / 30.0, 0.0)
+		for p: Vector3 in [Vector3(0.09, 0.56, 0.185), Vector3(-0.09, 0.56, 0.185), Vector3(0, 0, -0.27)]:
+			var q := truck.global_transform.affine_inverse() * (c.part.Head as Node3D).to_global(p)
+			top = maxf(top, q.y)
+			side = maxf(side, absf(q.x))
+			back = maxf(back, q.z)
+	var roof: float = {"gelaende": 1.455, "bus": 1.58}.get(kind, INF)
+	var tail: float = {"gelaende": 2.03, "safari": 2.31}.get(kind, INF)
+	runner.check(c.lie > 0.99 and top < roof and side < 0.77 and back < tail, "%s: Antilope liegt, Hörner bis %.2f m, seitlich %.2f m, hinten %.2f m" % [kind, top, side, back])
+	truck.show_load([], [])
+	await ticks(1)
 
 
 func _tempo() -> void:

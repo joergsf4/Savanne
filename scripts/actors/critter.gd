@@ -9,6 +9,8 @@ var part := {}                ## Name -> Gelenk
 var detail := true            ## nah genug für Einzelteile
 var self_run := false         ## läuft ohne Herde (Ziegen im Dorf, Patienten)
 var want_lie := false
+var snug := false             ## liegt im Auto: Hals gesenkt, achtet nicht auf den Wagen
+var snug_turn := 1.0          ## wie weit es dabei den Kopf zur Seite dreht
 var lie := 0.0
 var fear := 0.0               ## 0 ruhig, 1 auf der Flucht
 var air := 0.0                ## Vögel: 0 am Boden, 1 in der Luft
@@ -227,7 +229,7 @@ func _process(dt: float) -> void:
 	if self_run:
 		var t := Game.truck
 		var f := Vector3.INF
-		if t != null and is_instance_valid(t) and t.global_position.distance_to(global_position) < 16.0:
+		if not snug and t != null and is_instance_valid(t) and t.global_position.distance_to(global_position) < 16.0:
 			f = t.global_position + Vector3(0, 0.8, 0)
 		tick(minf(dt, 0.1), 0.0, f)
 
@@ -345,7 +347,7 @@ func _quad(dt: float, v: float, focus: Vector3) -> void:
 	if _ev_k < 1.0:
 		var env := sin(_ev_k * PI)
 		if _ev == 1:
-			shake = sin(_ev_k * 34.0) * env
+			shake = sin(_ev_k * 34.0) * env * (0.3 if snug else 1.0)
 		elif _ev == 2:
 			shiver = sin(_ev_k * 58.0) * env * maxf(1.0 - _ev_k * 1.8, 0.0)
 	else:
@@ -420,7 +422,10 @@ func _quad(dt: float, v: float, focus: Vector3) -> void:
 			var ua := th if tuck else -th
 			r.x = lerp_angle(r.x, ua, k)
 			r.y = lerpf(r.y, -1.48 - ua if tuck else 1.50 - ua, k)
-			_legs[i].position.z = hp.z - (_piv.z if i > 1 else 0.0) - (0.0 if tuck else leg * (0.34 if i < 2 else 0.26)) * k
+			var fold := 0.34 if i < 2 else 0.26
+			if tuck:
+				fold = -0.20
+			_legs[i].position.z = hp.z - (_piv.z if i > 1 else 0.0) - leg * fold * k
 		elif _lag > 0.0:
 			_legs[i].position.z = hp.z - (_piv.z if i > 1 else 0.0)
 		_legs[i].rotation = Vector3(r.x, 0.0, k * hp.x * (0.35 if i > 1 else 0.10))
@@ -444,7 +449,7 @@ func _quad(dt: float, v: float, focus: Vector3) -> void:
 	if watching:
 		want = _aim_at(focus, _mid * 1.3)
 	elif not eat and v < 1.4:
-		want = _aim
+		want = _aim * Vector2(0.35 * snug_turn, 0.35) if snug else _aim
 	# Erst reagieren Augen und Ohren, dann zieht der Kopf nach
 	var er := _ease(6.5, dt)
 	_look1 = _look1.lerp(want, er)
@@ -457,6 +462,8 @@ func _quad(dt: float, v: float, focus: Vector3) -> void:
 	if gz > 0.0:
 		_neck.position = _neck0 + Vector3(0, -0.7, -0.35) * _gdrop * gz
 	_neck.rotation = Vector3(gz * _gneck + _alert * 0.14 - run * 0.30 + nod + _look.y * 0.3 + idle * 0.015 - dz * (0.34 if _cat else 0.16) - pit * 0.6 * (1.0 - gz) + li * _raise, ny - ry * 0.4, shake * 0.05)
+	if snug:
+		_neck.rotation += Vector3(-0.50, 0.55 * snug_turn, 0)
 	# Maul: rupfen und mahlen, wiederkäuen, gähnen
 	var gape := 0.0
 	var grind := 0.0
@@ -484,6 +491,8 @@ func _quad(dt: float, v: float, focus: Vector3) -> void:
 		_jaw.rotation = Vector3(-gape * maxf(minf(_chew + 0.3, 1.0), 0.8 if yawn > 0.0 else 0.0), grind, 0)
 	_head.rotation = Vector3(gz * _ghead + tug + run * 0.16 - nod * 0.7 + _look.y * 0.5 - _alert * 0.05 - pit * 0.3 * free + dz * 0.06,
 		ny + gz * sin(_t * 0.6) * 0.18, idle * 0.06 * free * (1.0 - fear) + shake * 0.30 + _look.x * 0.10 * free)
+	if snug:
+		_head.rotation += Vector3(0.80, 0.45 * snug_turn, 0)
 	_eyes(dt, lid)
 	_ear(dt, run, shake)
 	if _tail != null:
