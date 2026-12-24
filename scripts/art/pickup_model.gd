@@ -323,3 +323,9 @@ func _things() -> void:
 	for i in 3:
 		c.box(Vector3(0.28 + i * 0.12, 0.955, 0.2265), Vector3(0.030, 0.36, 0.006), RED, Vector3(0.14, 0, 0))
 	_shift(Vector3.ZERO)
+
+
+func _doors() -> Array[Dictionary]:
+	var f := _side_door(1.0, PackedVector2Array([Vector2(-0.95, 0.2), Vector2(0.2, 0.2), Vector2(0.2, 0.93), Vector2(-0.95, 0.93)]), PackedVector2Array([Vector2(-0.9, 0.93), Vector2(0.2, 0.93), Vector2(0.195, 1.425), Vector2(-0.65, 1.425)]), 0.783, 1.15)
+	f.whole = [AABB(Vector3(0.715, 0.34, -0.72), Vector3(0.09, 0.62, 0.90))]
+	return [f]

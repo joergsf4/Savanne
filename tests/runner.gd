@@ -1,7 +1,7 @@
 extends Node
 ## Aufruf: godot --headless --fixed-fps 60 --path . res://tests/runner.tscn -- <drive|world|quests|game>
 
-const LIMIT_S := 75.0        ## echte Sekunden, danach gilt der Test als hängend
+var limit_s := maxi(OS.get_environment("TEST_LIMIT").to_int(), 75)   ## fängt Hänger ab; run.sh gibt unter Volllast mehr Zeit
 
 var fails := 0
 
@@ -33,8 +33,8 @@ func _ready() -> void:
 
 
 func _process(_dt: float) -> void:
-	if Time.get_ticks_msec() > LIMIT_S * 1000.0:
-		print("== ZEITLIMIT nach %d s" % LIMIT_S)
+	if Time.get_ticks_msec() > limit_s * 1000.0:
+		print("== ZEITLIMIT nach %d s" % limit_s)
 		DirAccess.remove_absolute(Game.save_path())
 		get_tree().quit(2)
 		set_process(false)

@@ -12,6 +12,7 @@ signal well_done(village: String)
 const MAX_RUN := 3
 const COMBO := 1.15        ## Zuschlag, wenn zwei Aufträge zusammen unterwegs waren
 const SLOT_FULL := {"seat": "Im Auto sitzen schon Fahrgäste", "bed": "Die Ladefläche ist schon voll", "hitch": "Es hängt schon ein Anhänger dran", "work": "Erst den anderen Einsatz beenden"}
+const FIERCE := ["lion"]     ## hier steigt niemand aus
 const WEAR := 0.014         ## Schaden je Sekunde und m/s² über der Schwelle
 
 var world: WorldGen
@@ -40,6 +41,10 @@ var radio: Quest
 var radio_t := 0.0
 var salts: Dictionary = {}
 var arrest: Arrest
+var board := Boarding.new()    ## Ein- und Aussteigen
+var _move := {}                ## wer gerade für einen Auftrag ein- oder aussteigt
+var _tour := {}                ## Gäste, die zum Fotografieren draußen sind
+var _still := 0.0              ## so lange steht der Wagen schon beim Fotostopp
 var settlements: Array[Settlement] = []
 var _crates := 0
 var _lost := 0.0               ## Sekunden ohne Anschluss an den Fluchtwagen
@@ -51,6 +56,7 @@ var _cache: Dictionary = {}
 
 
 func setup(w: WorldGen, yards: Dictionary) -> void:
+	add_child(board)
 	world = w
 	factory = QuestFactory.new(w, yards)
 
@@ -384,6 +390,7 @@ func _clear(q: Quest = null) -> void:
 		return
 	if q.step().get("t", "") == "shoot":
 		_herd(q.step().herd).calm = 1.0
+	_call_off(q)
 	running.erase(q)
 	if _speaker == q:
 		_speaker = null
@@ -422,6 +429,7 @@ func _apply_cargo() -> void:
 	var goods: Array = []
 	var luggage: Array = []
 	var people: Array = []
+	var map := _seating()
 	for q in running:
 		var c := q.cargo
 		if c.is_empty():
@@ -438,10 +446,7 @@ func _apply_cargo() -> void:
 		if c.get("people", false) and str(c.model) != "antelope":
 			if str(c.model) != "":
 				luggage.append(c.model)
-			if int(c.get("seed", -1)) >= 0:
-				people.append([int(c.seed), str(c.get("role", ""))])
-			for g: int in c.get("guests", []):
-				people.append([g, ""])
+			people.append_array(map[q])
 		elif str(c.model) != "":
 			goods.append(c.model)
 	if tow.is_empty():
@@ -456,6 +461,388 @@ func _apply_cargo() -> void:
 		for i in who.size():
 			t.show_caught(i, who[i])
 
+
+# --- Wer sitzt wo -----------------------------------------------------------
+
+## Fahrgäste einer Ladung als [Seed, Rolle]
+static func riders(c: Dictionary) -> Array:
+	var l: Array = []
+	if not c.get("people", false) or c.has("crew") or str(c.get("model", "")) == "antelope":
+		return l
+	if int(c.get("seed", -1)) >= 0:
+		l.append([int(c.seed), str(c.get("role", ""))])
+	for g: int in c.get("guests", []):
+		l.append([g, "tourist"])
+	return l
+
+
+## Wer zusteigt: Fahrgäste oder Wildhüter
+static func party(c: Dictionary) -> Array:
+	return range(int(c.crew)).map(func(i: int) -> Array: return [3 + i * 4, "ranger"]) if c.has("crew") else riders(c)
+
+
+## Auftrag -> [Seed, Rolle, Platz] je Fahrgast an Bord. Wer sitzt, behält seinen Platz.
+func _seating() -> Dictionary:
+	var used := {}
+	var map := {}
+	for fixed: bool in [true, false]:
+		for q in running:
+			var at: Array = q.cargo.get("seats", [])
+			if at.is_empty() == fixed:
+				continue
+			map[q] = []
+			for x: Array in riders(q.cargo):
+				var i: int = (map[q] as Array).size()
+				var n: int = int(at[i]) if i < at.size() else -1
+				if n < 0 or used.has(n):
+					n = 0
+					while used.has(n):
+						n += 1
+				used[n] = true
+				(map[q] as Array).append([x[0], x[1], n])
+	return map
+
+
+## Fahrgäste füllen den Wagen von hinten, Wildhüter sitzen vorn
+func _free_seats(n: int, front := false) -> Array:
+	var used := {}
+	for l: Array in _seating().values():
+		for x: Array in l:
+			used[x[2]] = true
+	var o: Array = []
+	var l := range((Game.truck.spec.seats as Array).size()) if front else Boarding.order()
+	for i: int in l + range(l.size(), l.size() + n):
+		if o.size() < n and not used.has(i):
+			o.append(i)
+	return o
+
+
+# --- Ein- und Aussteigen ------------------------------------------------------
+
+func boarding() -> bool:
+	return not _move.is_empty()
+
+
+## Der Schritt ist getan. Reisen Leute mit, steigen sie erst sichtbar ein oder aus.
+func _act_done(q: Quest) -> void:
+	if not _move.is_empty():
+		return
+	var s := q.step()
+	var c := {}
+	var ent := ""
+	var out := false
+	for a: Array in s.get("do", []):
+		if a[0] == "load":
+			c = a[1]
+		elif a[0] == "remove":
+			ent = a[1]
+		elif a[0] == "unload":
+			out = true
+	if not party(c).is_empty():
+		_get_in(q, c, ent)
+	elif out and (q.cargo.has("crew") or not riders(q.cargo).is_empty()):
+		_get_out(q, "out")
+	elif s.has("yard") and not out and c.is_empty() and riders(q.cargo).size() == 1:
+		_get_out(q, "visit")
+	else:
+		_advance(q)
+
+
+func _new_move(q: Quest, k: String, n: int) -> void:
+	_move = {"q": q, "k": k, "left": n, "n": maxi(n, 1), "t": 0.0, "people": [], "phase": 0}
+	q.hold = 0.0
+
+
+## Ruft jemand an, der sitzt oder steht. Gilt nur für den Ablauf, der ihn losgeschickt hat.
+func _arrived(m: Dictionary, then := Callable()) -> Callable:
+	return func() -> void:
+		if then.is_valid():
+			then.call()
+		m.left = int(m.left) - 1
+
+
+func _get_in(q: Quest, c: Dictionary, ent: String) -> void:
+	var l := party(c)
+	c["seats"] = _free_seats(l.size(), c.has("crew"))
+	_new_move(q, "in", l.size())
+	var who: Array = q.get_meta("waiting", [])
+	q.remove_meta("waiting")
+	who = who.filter(func(p: Variant) -> bool: return is_instance_valid(p))
+	if ent != "" and q.nodes.get(ent) is Person:
+		who = [q.nodes[ent]]
+		q.nodes.erase(ent)
+	while who.size() < l.size():
+		who.append(_waiting_person(q.step(), l, who.size(), true))
+	var pack := {"medbox": "medbox", "crate": "case"}.get(str(c.model), "") as String
+	for i in l.size():
+		var p: Person = who[i]
+		p.always_wave = false
+		p.pose = ""
+		if i == 0:
+			p.figure.hold(pack)
+		_move.people.append(p)
+		var n: int = c.seats[i]
+		var x: Array = l[i]
+		board.enter(p, n, _arrived(_move, func() -> void:
+			Game.truck.show_seat(n, x[0], x[1])
+			p.queue_free()))
+
+
+func _get_out(q: Quest, k: String) -> void:
+	var t := Game.truck
+	var l: Array = []
+	if q.cargo.has("crew"):
+		for i in int(q.cargo.crew):
+			l.append([3 + i * 4, "ranger", i])
+		var who: Array = q.cargo.get("caught", [])
+		for i in who.size():
+			l.append([int(who[i]), "poacher", t.caught_seat(i)])
+	else:
+		l = _seating()[q]
+	_new_move(q, k, l.size())
+	var pack := {"medbox": "medbox", "crate": "case"}.get(str(q.cargo.get("model", "")), "") as String
+	for x: Array in l:
+		var p := _step_down(x[0], x[1], x[2])
+		if x[1] == "poacher":
+			p.pose = "cuffed"
+			p.pace = 1.5
+		_move.people.append(p)
+		board.leave(p, x[2], _arrived(_move, func() -> void:
+			if x == l[0]:
+				p.figure.hold(pack)
+			if k == "out":
+				_goodbye(p)))
+	if k == "visit":
+		_kid()
+
+
+## Eine Person anstelle des Fahrgasts auf diesem Platz
+func _step_down(sd: int, role: String, seat: int) -> Person:
+	Game.truck.vacate(seat, true)
+	var p := Person.new()
+	board.add_child(p)
+	p.setup(sd, role)
+	return p
+
+
+func _home_near(p: Vector3, far := 70.0) -> Settlement:
+	var home: Settlement
+	for h in settlements:
+		if not h.doors.is_empty() and (home == null or WorldGen.flat_dist(h.info.pos, p) < WorldGen.flat_dist(home.info.pos, p)):
+			home = h
+	return home if home != null and WorldGen.flat_dist(_door_near(home, p), p) < far else null
+
+
+static func _door_near(home: Settlement, p: Vector3) -> Vector3:
+	var best := home.doors[0]
+	for d in home.doors:
+		if WorldGen.flat_dist(d, p) < WorldGen.flat_dist(best, p):
+			best = d
+	return best
+
+
+func _goodbye(p: Person) -> void:
+	var home := _home_near(p.global_position)
+	var door := _door_near(home, p.global_position) if home != null else Vector3.ZERO
+	if p.figure.sp.role in ["ranger", "poacher"]:
+		if home != null:
+			p.go_inside(door, home)
+		else:
+			_leave(p)
+		return
+	board.farewell(p, home, door)
+
+
+## Ein Kind kommt zum Impfen
+func _kid() -> void:
+	var at := board.stand(0)
+	var out := (at - Game.truck.global_position) * Vector3(1, 0, 1)
+	var o := at + out.normalized() * 2.4
+	var home := _home_near(at)
+	var from := _door_near(home, at) if home != null else o + out.normalized() * 8.0
+	if WorldGen.flat_dist(from, o) > 14.0:
+		from = o + (from - o).normalized() * 14.0
+	var k := Person.new()
+	board.add_child(k)
+	k.setup(int(at.x * 7.0) % 97 + 100, "girl" if randf() < 0.5 else "boy")
+	k.global_position = world.ground(from.x, from.z)
+	k.avoid = [Boarding.hull()]
+	k.pace = 2.8
+	k.walk_to(world.ground(o.x, o.z))
+	k.watch = at
+	_move["kid"] = k
+	_move["spot"] = o
+
+
+## Läuft, solange jemand ein- oder aussteigt; der Wagen steht dabei fest.
+func _move_step(q: Quest, dt: float) -> void:
+	_move.t = float(_move.t) + dt
+	var k: String = _move.k
+	var one: bool = int(_move.n) == 1
+	var verb := "steigt" if one else "steigen"
+	var who := str(q.cargo.get("name", ""))
+	for a: Array in q.step().get("do", []):
+		if a[0] == "load":
+			who = str(a[1].name)
+	if not one:
+		who = "Alle"
+	q.prompt = ("%s %s %s %s" % [Game.glyph("interact"), who, verb, "ein" if k == "in" else "aus"]).strip_edges()
+	q.action = "interact"
+	q.hold = maxf(1.0 - float(_move.left) / float(_move.n), 0.02)
+	# Wer nicht zusehen mag, drückt noch einmal
+	if float(_move.t) > 0.4 and Input.is_action_just_pressed("interact") or float(_move.t) > 20.0:
+		_move.phase = 3
+		board.hurry()
+	if k == "visit":
+		_visit(q, dt)
+	if int(_move.left) > 0 or k == "visit" and int(_move.phase) < 3:
+		return
+	if k == "visit" and is_instance_valid(_move.get("kid")):
+		_goodbye(_move.kid)
+	_move = {}
+	q.hold = 0.0
+	Game.truck.vacant.clear()
+	_advance(q)
+
+
+## Arztbesuch: aussteigen, zum Kind gehen, impfen, wieder einsteigen
+func _visit(q: Quest, dt: float) -> void:
+	var p: Person = _move.people[0] if is_instance_valid(_move.people[0]) else null
+	var kid: Person = _move.kid
+	match int(_move.phase):
+		0:
+			q.hold = 0.1
+			if int(_move.left) > 0:
+				return
+			_move.phase = 1
+			_move["w"] = 0.0
+			var o: Vector3 = _move.spot
+			p.walk_to(world.ground(o.x, o.z) + (board.stand(0) - o).normalized() * 0.75)
+		1:
+			q.prompt = "Kinder impfen"
+			q.hold = clampf(0.1 + float(_move.w) * 0.25, 0.0, 0.9)
+			if p.walking():
+				return
+			p.watch = kid.global_position
+			kid.watch = p.global_position
+			_move.w = float(_move.w) + dt
+			p.figure.hold()
+			p.pose = "cuff" if float(_move.w) < 2.2 else "talk"
+			if float(_move.w) > 2.2:
+				kid.pose = "cheer"
+			if float(_move.w) > 3.4:
+				p.pose = ""
+				kid.pose = ""
+				_move.phase = 2
+				_move.left = 1
+				var x: Array = _seating()[q][0]
+				board.enter(p, x[2], _arrived(_move, func() -> void:
+					Game.truck.vacate(x[2], false)
+					p.queue_free()))
+		2:
+			q.prompt = "%s steigt wieder ein" % q.cargo.get("name", "")
+			if int(_move.left) <= 0:
+				_move.phase = 3
+		3:
+			if is_instance_valid(p):
+				p.queue_free()
+			_move.left = 0
+
+
+## Auftrag abgebrochen: Wer gerade unterwegs ist, bleibt zurück.
+func _call_off(q: Quest) -> void:
+	var l: Array = q.get_meta("waiting", [])
+	q.remove_meta("waiting")
+	for m: Dictionary in [_move, _tour]:
+		if m.get("q") == q:
+			l = l + (m.people as Array) + [m.get("kid")]
+	if _move.get("q") == q:
+		_move = {}
+	if _tour.get("q") == q:
+		_tour = {}
+	Game.truck.vacant.clear()
+	for p: Variant in l:
+		if is_instance_valid(p) and not (p as Person).is_queued_for_deletion():
+			board.release(p)
+			(p as Person).pose = ""
+			_goodbye(p)
+
+
+## Fahrgäste warten sichtbar am Treffpunkt
+func _await(q: Quest) -> void:
+	if _move.get("q") == q:
+		return
+	var s := q.step()
+	var l: Array = []
+	if s.get("t", "") == "act" and s.has("pos") and not s.has("ent"):
+		for a: Array in s.get("do", []):
+			if a[0] == "load":
+				l = party(a[1])
+	var here: Array = q.get_meta("waiting", [])
+	if l.is_empty():
+		if not here.is_empty():
+			for p: Variant in here:
+				if is_instance_valid(p):
+					(p as Node).queue_free()
+			q.remove_meta("waiting")
+		return
+	var d := WorldGen.flat_dist(s.pos, Game.truck.global_position)
+	if here.is_empty():
+		if d < 170.0:
+			var n: Array = []
+			for i in l.size():
+				n.append(_waiting_person(s, l, i, d < 60.0))
+			q.set_meta("waiting", n)
+		return
+	if d > 230.0:
+		for p: Variant in here:
+			if is_instance_valid(p):
+				(p as Node).queue_free()
+		q.remove_meta("waiting")
+		return
+	for p: Variant in here:
+		if not is_instance_valid(p):
+			continue
+		# Vor dem heranrollenden Wagen Platz machen
+		var o: Vector3 = (p as Person).global_position - Game.truck.global_position
+		o.y = 0.0
+		if o.length() < 3.0 and Game.truck.speed_kmh() > 3.0 and not (p as Person).walking():
+			var g := (p as Person).global_position + o.normalized() * 2.5
+			(p as Person).walk_to(world.ground(g.x, g.z))
+
+
+## Kommt aus dem Haus, wenn der Wagen schon da ist, sonst steht die Person bereits am Platz
+func _waiting_person(s: Dictionary, l: Array, i: int, come: bool) -> Person:
+	var at: Vector3 = s.pos if s.has("pos") else Game.truck.global_position
+	var home := _home_near(at)
+	var door := _door_near(home, at) if home != null else at + Vector3(0, 0, 14)
+	var to := (door - at) * Vector3(1, 0, 1)
+	var side := to.normalized().cross(Vector3.UP)
+	var o := at + to.normalized() * minf(to.length() * 0.7, 6.0) + side * (i - (l.size() - 1) * 0.5) * 0.95
+	if home != null:
+		o += home.push(o, 0.4)
+	var p := Person.new()
+	board.add_child(p)
+	p.setup(l[i][0], l[i][1])
+	p.always_wave = true
+	p.pace = 1.9
+	p.watch = at
+	o = world.ground(o.x, o.z)
+	if come:
+		# Höchstens zwölf Meter Weg, sonst wartet der Spieler zu lange
+		var f := o + ((door - o) * Vector3(1, 0, 1)).limit_length(12.0) + side * i * 0.7
+		if home != null:
+			f += home.push(f, 0.3)
+		p.global_position = world.ground(f.x, f.z)
+		p.avoid = [Boarding.hull()]
+		p.walk_to(o)
+	else:
+		p.global_position = o
+		p.rotation.y = atan2(to.x, to.z)
+	return p
+
+
+# --- Ziele --------------------------------------------------------------------
 
 func ent_pos(id: String, q: Quest = null) -> Vector3:
 	if q == null:
@@ -569,7 +956,7 @@ func do_task(q: Quest = null) -> bool:
 	if q.step().get("hitch", false) and not Game.truck.trailer_fits():
 		Game.toast("Hinter dem Auto ist kein Platz für den Anhänger, stell dich anders hin")
 		return false
-	_advance(q)
+	_act_done(q)
 	return true
 
 
@@ -644,6 +1031,7 @@ func _process(dt: float) -> void:
 	for n in get_tree().get_nodes_in_group("leftover"):
 		if ((n as Herd).center() if n is Herd else (n as Node3D).global_position).distance_to(Game.truck.global_position) > 180.0:
 			n.queue_free()
+	board.latch = not _move.is_empty() or not _tour.is_empty()
 	if running.is_empty():
 		_speaker = null
 		_radio(dt)
@@ -662,7 +1050,8 @@ func _process(dt: float) -> void:
 	for q in order:
 		if not q in running:
 			continue
-		if q.time_left > 0.0:
+		_await(q)
+		if q.time_left > 0.0 and _move.is_empty():
 			q.time_left -= dt
 			if q.time_left <= 0.0:
 				q.late = true
@@ -758,6 +1147,10 @@ func _step(q: Quest, dt: float) -> void:
 	var s := q.step()
 	var t := Game.truck
 	var d := WorldGen.flat_dist(t.global_position, target_pos(q))
+	if not _move.is_empty():
+		if _move.q == q:
+			_move_step(q, dt)
+		return
 	match s.t:
 		"act" when s.get("crew", false):
 			_arrest_step(q, s, d)
@@ -778,16 +1171,18 @@ func _step(q: Quest, dt: float) -> void:
 			q.prompt = ("%s %s" % [Game.glyph("interact"), s.prompt]).strip_edges()
 			q.action = "interact"
 			var need := float(s.get("dur", 0.0))
+			if s.has("yard") and riders(q.cargo).size() == 1:
+				need = minf(need, 0.6)     # die Zeit braucht der Besuch selbst
 			if need > 0.0:
 				q.prompt += " (halten)"
 				if _speaker == q and Input.is_action_pressed("interact"):
 					q.hold += dt / need
 					if q.hold >= 1.0:
-						_advance(q)
+						_act_done(q)
 				else:
 					q.hold = maxf(q.hold - dt, 0.0)
 			elif _speaker == q and Input.is_action_just_pressed("interact"):
-				_advance(q)
+				_act_done(q)
 		"search":
 			var real: Vector3 = ent_pos(s.of, q) if s.has("of") else s.get("real", s.pos)
 			_seek(q, s, real, dt)
@@ -941,6 +1336,10 @@ func _shoot(q: Quest, s: Dictionary, dt: float) -> void:
 	# Ein stehendes Auto gehört nach kurzer Zeit zur Landschaft
 	var ease := float(t.spec.calm)
 	h.calm = move_toward(h.calm, (0.5 if v < 2.0 else 1.0) * ease, dt * 0.25)
+	if not _tour.is_empty():
+		if _tour.q == q:
+			_tour_step(q, s, h, d, dt)
+		return
 	if area_of(q) > 0.0:
 		_seek(q, s, h.center(), dt)
 		if d >= float(s.see):
@@ -970,21 +1369,152 @@ func _shoot(q: Quest, s: Dictionary, dt: float) -> void:
 		q.prompt = "Zu schnell, das vertreibt sie!" if v > top + 4.0 and v > 6.0 else "Leise heran: noch %d m, höchstens %d km/h" % [ceili(d - float(s.r)), clampi(int(top / 5.0) * 5, 5, 40)]
 		return
 	if v > 2.0:
+		_still = 0.0
 		q.prompt = "Anhalten, dann fotografieren die Gäste"
 		return
-	q.prompt = "Die Gäste fotografieren" + ("" if d <= float(s.tight) else ", näher dran gibt bessere Bilder")
+	if not h.kind in FIERCE:
+		_still = _still + dt if t.in_gas < 0.1 else 0.0
+		q.prompt = "Hier steigen die Gäste aus" + ("" if d <= float(s.tight) else ", näher dran gibt bessere Bilder")
+		if _still > 0.9:
+			_tour_out(q, h)
+		return
+	q.prompt = "Bei Löwen bleiben alle im Wagen und fotografieren von dort"
 	q.hold += dt / float(s.dur)
+	_shutter(dt)
+	if q.hold >= 1.0:
+		_grade(q, s, h, d)
+		_advance(q)
+
+
+func _shutter(dt: float) -> void:
 	_click -= dt
 	if _click <= 0.0:
 		_click = randf_range(0.35, 1.3)
 		Game.sfx("shutter")
-	if q.hold >= 1.0:
-		var grade := 2 if d <= float(s.tight) else (1 if d <= lerpf(s.tight, s.r, 0.5) else 0)
-		var plus := int(roundf(q.reward * [0.0, 0.05, 0.12][grade]))
-		q.reward += plus
-		h.calm = 1.0
-		Game.toast(["Fotos im Kasten, die Tiere sind darauf recht klein", "Schöne Fotos! Die Gäste legen %d Münzen drauf" % plus, "Traumfotos! Die Gäste legen %d Münzen drauf" % plus][grade])
-		_advance(q)
+
+
+func _grade(q: Quest, s: Dictionary, h: Herd, d: float) -> void:
+	var grade := 2 if d <= float(s.tight) else (1 if d <= lerpf(s.tight, s.r, 0.5) else 0)
+	var plus := int(roundf(q.reward * [0.0, 0.05, 0.12][grade]))
+	q.reward += plus
+	h.calm = 1.0
+	Game.toast(["Fotos im Kasten, die Tiere sind darauf recht klein", "Schöne Fotos! Die Gäste legen %d Münzen drauf" % plus, "Traumfotos! Die Gäste legen %d Münzen drauf" % plus][grade])
+
+
+## Die Gäste steigen aus und verteilen sich auf der Seite der Tiere.
+func _tour_out(q: Quest, h: Herd) -> void:
+	_still = 0.0
+	q.hold = 0.0
+	var t := Game.truck
+	var l: Array = _seating()[q]
+	_tour = {"q": q, "st": "out", "people": [], "left": 0, "t": 0.0, "won": false}
+	var to := (h.center() - t.global_position) * Vector3(1, 0, 1)
+	to = to.normalized()
+	var side := to.cross(Vector3.UP)
+	# Vor dem Wagen freie Sicht: weit genug weg von der Karosserie
+	var local := t.global_basis.inverse() * to
+	var reach := 2.4 + 1.2 * absf(local.z)
+	# Stehen die Tiere vor oder hinter dem Wagen, treten die Gäste zur Seite, sonst verdeckt er sie
+	var shift := absf(local.z) * (1.7 + l.size() * 0.5) * (1.0 if side.dot(t.global_basis.x) >= 0.0 else -1.0)
+	for i in l.size():
+		var x: Array = l[i]
+		var p := _step_down(x[0], x[1], x[2])
+		var o := t.global_position + to * (reach + 0.5 * (i % 2)) + side * (shift + (i - (l.size() - 1) * 0.5) * 1.5)
+		p.set_meta("spot", world.ground(o.x, o.z))
+		p.set_meta("seat", x[2])
+		_tour.people.append(p)
+		board.leave(p, x[2], func() -> void:
+			p.pace = 1.9
+			p.watch = h.center()
+			p.walk_to(p.get_meta("spot")))
+	Game.toast("Die Gäste steigen aus. Leise sein!")
+
+
+func _tour_step(q: Quest, s: Dictionary, h: Herd, d: float, dt: float) -> void:
+	_tour.t = float(_tour.t) + dt
+	var l: Array = _tour.people
+	if h.fleeing() and _tour.st in ["out", "photo"]:
+		q.cargo.q = maxf(float(q.cargo.q) - 0.15, 0.0)
+		q.run["quiet"] = true
+		Game.toast("Aufgescheucht! Die Gäste sind enttäuscht")
+		_tour_in(q)
+	match _tour.st:
+		"out", "photo":
+			var ready := 0
+			for i in l.size():
+				var p: Person = l[i]
+				if p.has_meta("climb") or p.walking() or WorldGen.flat_dist(p.global_position, p.get_meta("spot")) > 1.2:
+					continue
+				ready += 1
+				p.watch = h.center()
+				# Erst Kamera, dann wechseln sie die Haltung
+				var late: bool = q.hold > 0.35 + 0.12 * i
+				var way: Array = [["photo", "camera"], ["kneel_photo", "camera"], ["spy", "binocular"], ["point", ""], ["selfie", "phone"], ["photo", "phone"]][(i * 2 + int(late) + (int(p.seed_) if i > 0 else 0)) % 6]
+				if i == 0:
+					way = ["kneel_photo" if late else "photo", "camera"]
+				p.pose = way[0]
+				p.figure.hold(way[1])
+				if way[0] == "selfie":
+					p.watch = p.global_position * 2.0 - h.center()
+			if ready > 0:
+				_tour.st = "photo"
+				q.hold += dt / float(s.dur)
+				_shutter(dt)
+				q.prompt = "Die Gäste fotografieren"
+			else:
+				q.prompt = "Die Gäste steigen aus"
+				if float(_tour.t) > 12.0:
+					_tour.st = "photo"
+					q.hold += dt / float(s.dur)
+			if q.hold >= 1.0:
+				_grade(q, s, h, d)
+				_tour.won = true
+				_tour.st = "cheer"
+				_tour.t = 0.0
+				for p: Person in l:
+					p.watch = Game.truck.global_position
+			elif Game.truck.in_gas > 0.3 and float(_tour.t) > 0.5:
+				# Wer Gas gibt, ruft die Gäste zurück
+				_tour_in(q)
+		"cheer":
+			q.prompt = "Fotos im Kasten!"
+			q.hold = 1.0
+			for p: Person in l:
+				if not p.has_meta("climb") and not p.walking():
+					p.figure.hold()
+					p.pose = ["cheer", "laugh", "cheer"][p.seed_ % 3]
+			if float(_tour.t) > 1.3:
+				_tour_in(q)
+		"in":
+			q.prompt = ("%s Alle steigen wieder ein" % Game.glyph("interact")).strip_edges()
+			q.action = "interact"
+			q.hold = 1.0 - float(_tour.left) / l.size()
+			if float(_tour.t) > 0.4 and Input.is_action_just_pressed("interact") or float(_tour.t) > 16.0:
+				board.hurry()
+			if int(_tour.left) > 0:
+				return
+			var won: bool = _tour.won
+			_tour = {}
+			Game.truck.vacant.clear()
+			q.hold = 0.0
+			if won:
+				_advance(q)
+			elif h.fleeing():
+				q.upset = 4.0
+
+
+func _tour_in(_q: Quest) -> void:
+	_tour.st = "in"
+	_tour.t = 0.0
+	_tour.left = (_tour.people as Array).size()
+	for p: Person in _tour.people:
+		p.pose = ""
+		p.figure.hold()
+		p.pace = 2.7
+		var n: int = p.get_meta("seat")
+		board.enter(p, n, _arrived(_tour, func() -> void:
+			Game.truck.vacate(n, false)
+			p.queue_free()))
 
 
 func _calm(q: Quest, s: Dictionary, d: float, dt: float) -> void:
@@ -1075,8 +1605,6 @@ func _advance(q: Quest = null) -> void:
 				Game.toast(("%s: angekuppelt" if q.cargo.has("trailer") else "%s: an Bord") % q.cargo.get("name", "Ladung"))
 			"unload":
 				q.set_meta("q", q.cargo.get("q", 1.0))
-				if q.cargo.has("crew"):
-					_hand_over(q.cargo)
 				q.cargo = {}
 				_apply_cargo()
 			"remove":
@@ -1111,49 +1639,24 @@ func _advance(q: Quest = null) -> void:
 
 
 ## Die Wildhüter steigen aus und nehmen die Jäger fest.
-func _crew_out(q: Quest, id: String) -> void:
+func _crew_out(q: Quest, id: String, quick := false) -> void:
 	q.cargo["out"] = true
 	_apply_cargo()
-	Game.sfx("door")
 	var n := q.nodes[id] as Node3D
 	n.call("surrender")
 	var who: Array[Person] = (n as Camp).people if n is Camp else (n as PoacherCar).people
 	var at: Array[Vector3] = []
 	for i in int(q.cargo.crew):
-		var o := Game.truck.global_transform * Vector3(1.5, 0, 0.1 + 0.9 * i)
-		at.append(world.ground(o.x, o.z))
+		at.append(board.stand(i))
 	arrest = Arrest.new()
 	add_child(arrest)
 	arrest.global_position = n.global_position
 	arrest.setup(who, n.call("obstacles"), int(q.cargo.crew), at)
+	arrest.board_by = board
 	who.clear()
-
-
-## An der Rangerstation: Die Wildhüter bringen die Festgenommenen ins Haus.
-func _hand_over(c: Dictionary) -> void:
-	var t := Game.truck
-	var home: Settlement
-	for s in settlements:
-		if home == null or WorldGen.flat_dist(s.info.pos, t.global_position) < WorldGen.flat_dist(home.info.pos, t.global_position):
-			home = s
-	if home == null or home.doors.is_empty():
-		return
-	var door := home.doors[0]
-	for q in home.doors:
-		if WorldGen.flat_dist(q, t.global_position) < WorldGen.flat_dist(door, t.global_position):
-			door = q
-	var who: Array = c.get("caught", [])
-	for i in who.size() + int(c.crew):
-		var ranger := i >= who.size()
-		var p := Person.new()
-		add_child(p)
-		p.setup(3 + (i - who.size()) * 4 if ranger else int(who[i]), "ranger" if ranger else "poacher")
-		p.pose = "" if ranger else "cuffed"
-		p.pace = 1.5
-		var o := t.global_transform * (Vector3(1.6, 0, 0.1 + 0.9 * (i - who.size())) if ranger else Vector3(-0.8 + 0.8 * i, 0, 2.8 + 0.5 * (i % 2)))
-		o += home.push(o, 0.3)
-		p.global_position = world.ground(o.x, o.z)
-		p.go_inside(door, home)
+	if not quick:
+		for i in arrest.rangers.size():
+			board.leave(arrest.rangers[i], i)
 
 
 func _finish(q: Quest = null) -> void:
@@ -1396,7 +1899,7 @@ func restore(d: Dictionary) -> void:
 			q.cargo.erase("out")
 			_apply_cargo()
 		else:
-			_crew_out(q, q.step().get("ent", q.entities[0].id))
+			_crew_out(q, q.step().get("ent", q.entities[0].id), true)
 			arrest.skip_to_secured()
 	var s := q.step()
 	if s.get("crew", false) and q.nodes.get(s.ent) is PoacherCar:

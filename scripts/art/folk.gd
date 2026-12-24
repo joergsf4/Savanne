@@ -685,6 +685,19 @@ static func prop(kind: String) -> Mesh:
 			for sx: float in [-.032, .032]:
 				k.cyl(Vector3(sx, 0, .035), Vector3(sx, 0, -.070), .020, .030, Models.DARK, 9)
 			k.box(Vector3.ZERO, Vector3(.05, .02, .04), Models.DARK)
+		"helmet":
+			k.jitter = 0.0
+			_helmet(k, VehicleModel.CREAM)
+		"medbox":
+			k.bevel(Vector3(0, -.02, -.10), Vector3(.30, .20, .20), .02, Color(0.93, 0.93, 0.90))
+			k.bevel(Vector3(0, .095, -.10), Vector3(.31, .04, .21), .012, Color(0.78, 0.16, 0.13))
+			for r: Vector3 in [Vector3(.10, .030, .006), Vector3(.030, .10, .006)]:
+				k.box(Vector3(0, -.02, -.203), r, Color(0.78, 0.16, 0.13))
+		"case":
+			k.bevel(Vector3(0, -.24, 0), Vector3(.12, .30, .42), .03, Color(0.55, 0.32, 0.18))
+			k.ring(Vector3(0, -.07, 0), Vector3.RIGHT, .055, .010, Models.DARK, 10)
+			for z: float in [-.12, .12]:
+				k.box(Vector3(0, -.24, z), Vector3(.128, .305, .025), Color(0.82, 0.68, 0.42))
 		"hammer":
 			k.cyl(Vector3(0, .05, 0), Vector3(0, -.24, 0), .012, .012, wood, 6)
 			k.box(Vector3(0, -.24, -.02), Vector3(.035, .035, .12), Models.STEEL)
@@ -797,8 +810,13 @@ static func ride(sd: int, role: String, hip: Vector3, lean: float, hands: Array,
 		for i in v.size():
 			k.v.append(t * v[i])
 			k.n.append((t.basis * nn[i]).normalized())
-	# Offener Helm mit Schirm und hochgeschobener Brille
 	k.xf = glob["Head"]
+	_helmet(k, helmet)
+	return k.instance()
+
+
+static func _helmet(k: MeshKit, helmet: Color) -> void:
+	# Offener Helm mit Schirm und hochgeschobener Brille
 	k.blob(Vector3(0, 0.155, 0.018), Vector3(0.150, 0.155, 0.165), helmet, 16, 10, 0.0)
 	for i in 14:
 		# Heller Streifen, der sich um den Helm legt
@@ -811,7 +829,6 @@ static func ride(sd: int, role: String, hip: Vector3, lean: float, hands: Array,
 	k.frustum(Vector3(0, 0.225, -0.175), Vector2(0.21, 0.14), Vector2(0.19, 0.11), 0.014, VehicleModel.BLACK, Vector2.ZERO, Vector3(-0.15, 0, 0))
 	k.bevel(Vector3(0, 0.185, -0.145), Vector3(0.20, 0.062, 0.045), 0.014, VehicleModel.BLACK)
 	k.box(Vector3(0, 0.187, -0.169), Vector3(0.17, 0.040, 0.004), Color(0.95, 0.66, 0.25))
-	return k.instance()
 
 
 ## Knochen von a nach b, der im Bauplan nach unten zeigt

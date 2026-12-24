@@ -432,3 +432,7 @@ func animate(lf: float, rf: float, lr: float, rr: float, accel: Vector3, t: floa
 			_beacon[i].rotation.y = Time.get_ticks_msec() * 0.009 + i * PI
 	_beacon_mat.emission_energy_multiplier = 6.0 if on else 0.0
 	(_glow.amber as StandardMaterial3D).emission_energy_multiplier = (0.6 + 0.9 * absf(sin(Time.get_ticks_msec() * 0.009))) if on else 0.0
+
+
+func _doors() -> Array[Dictionary]:
+	return [_side_door(1.0, PackedVector2Array([Vector2(-2.44, 0.8), Vector2(-1.12, 0.8), Vector2(-1.12, 1.36), Vector2(-2.44, 1.36)]), PackedVector2Array([Vector2(-2.44, 1.36), Vector2(-1.155, 1.36), Vector2(-1.15, 1.985), Vector2(-2.325, 1.985)]), 0.865, 1.45)]

@@ -303,3 +303,11 @@ func _things() -> void:
 	_k("chrome").cyl(Vector3(0, TOP - 0.10, 1.30), Vector3(0, TOP - 0.13, 1.30), 0.030, 0.045, CHROME, 12)
 	_lens("dash").cyl(Vector3(0, TOP - 0.13, 1.30), Vector3(0, TOP - 0.21, 1.30), 0.036, 0.036, Color(1.0, 0.85, 0.55), 12)
 	_k("chrome").cyl(Vector3(0, TOP - 0.21, 1.30), Vector3(0, TOP - 0.23, 1.30), 0.045, 0.045, CHROME, 12)
+
+
+## Halbe Tür für den Beifahrer, dahinter die Pforte zu den Sitzreihen
+func _doors() -> Array[Dictionary]:
+	var f := _side_door(1.0, PackedVector2Array([Vector2(-0.6, 0.2), Vector2(0.2, 0.2), Vector2(0.2, 0.65), Vector2(-0.6, 0.65)]), PackedVector2Array(), 0.755, 1.15)
+	var g := _side_door(1.0, PackedVector2Array([Vector2(0.5, 0.56), Vector2(0.92, 0.56), Vector2(0.92, 1.13), Vector2(0.5, 1.13)]), PackedVector2Array([Vector2(0.5, 1.13), Vector2(0.92, 1.13), Vector2(0.92, 1.46), Vector2(0.5, 1.46)]), 0.765, 1.35)
+	g["bare"] = true
+	return [f, g]

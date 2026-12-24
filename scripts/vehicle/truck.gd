@@ -77,6 +77,8 @@ var in_gas := 0.0
 var in_brake := 0.0
 var in_steer := 0.0
 var in_hand := 0.0
+var held := false                ## Leute steigen gerade ein oder aus: der Wagen bleibt stehen
+var vacant: Dictionary = {}      ## Plätze, deren Fahrgast gerade draußen ist
 
 var fuel := 60.0
 var condition := 100.0
@@ -262,6 +264,8 @@ func become(k: String) -> void:
 	high = false
 	_was_dark = false
 	pushing = 0.0
+	held = false
+	vacant.clear()
 	_apply_spec(k)
 	if is_node_ready():
 		_dress()
@@ -483,7 +487,7 @@ func _drive_logic(dt: float) -> void:
 	var v := forward_speed()
 	var gas := in_gas
 	var brk := in_brake
-	if dt_train.auto:
+	if dt_train.auto and not held:
 		# Bremse im Stand legt den Rückwärtsgang ein, Gas wieder den ersten.
 		# Dazu muss die Bremse im Stand einmal losgelassen werden.
 		if in_brake < 0.08 and absf(v) < 0.8:
@@ -502,6 +506,10 @@ func _drive_logic(dt: float) -> void:
 	else:
 		_reversing = dt_train.gear < 0
 	var hold := in_hand
+	if held:
+		gas = 0.0
+		brk = 0.6
+		hold = 1.0
 	if gas < 0.03 and absf(v) < 0.5:
 		hold = maxf(hold, 0.6)
 	# Berganfahrhilfe: bremst sanft, solange das Auto gegen den Gang rollt
@@ -814,7 +822,7 @@ func trailer_fits() -> bool:
 	return Trailer.pose_behind(self, [get_rid()]).free
 
 
-## Alles an Bord: Ladung je Platz auf der Ladefläche, Leute als [Seed, Rolle] der Reihe nach
+## Alles an Bord: Ladung je Platz auf der Ladefläche, Leute als [Seed, Rolle] der Reihe nach oder mit Platz
 func show_load(goods: Array, people: Array) -> void:
 	for c in load_node.get_children() + seat_node.get_children():
 		c.queue_free()
@@ -838,10 +846,10 @@ func show_load(goods: Array, people: Array) -> void:
 			n.position += spec.pet
 		load_node.add_child(n)
 	for i in people.size():
-		_sit(i, int(people[i][0]), str(people[i][1]))
+		show_seat(int(people[i][2]) if (people[i] as Array).size() > 2 else i, int(people[i][0]), str(people[i][1]))
 
 
-func _sit(i: int, sd: int, role := "") -> void:
+func show_seat(i: int, sd: int, role := "") -> void:
 	if i >= (spec.seats as Array).size():
 		return
 	var p: Node3D
@@ -851,19 +859,36 @@ func _sit(i: int, sd: int, role := "") -> void:
 	else:
 		p = Models.bust(sd, role)
 		p.position = (spec.seats[i] as Vector3) - (spec.seats[0] as Vector3)
+	p.set_meta("seat", i)
+	p.visible = not vacant.has(i)
 	seat_node.add_child(p)
+
+
+## Fahrgast auf Platz i ist draußen oder wieder da; negative Plätze liegen auf der Ladefläche
+func vacate(i: int, away: bool) -> void:
+	if away:
+		vacant[i] = true
+	else:
+		vacant.erase(i)
+	for n in seat_node.get_children() + load_node.get_children():
+		if n.has_meta("seat") and int(n.get_meta("seat")) == i:
+			(n as Node3D).visible = not away
 
 
 ## Wildhüter auf den ersten Plätzen
 func show_crew(n: int) -> void:
 	for i in n:
-		_sit(i, 3 + i * 4, "ranger")
+		show_seat(i, 3 + i * 4, "ranger")
+
+
+func caught_seat(i: int) -> int:
+	return 2 + i if (spec.seats as Array).size() > 3 else -1 - i
 
 
 ## Festgenommene sitzen hinten im Auto, im Bus und Safariwagen auf den hinteren Bänken.
 func show_caught(i: int, sd: int) -> void:
-	if (spec.seats as Array).size() > 3:
-		_sit(2 + i, sd, "poacher")
+	if caught_seat(i) >= 0:
+		show_seat(caught_seat(i), sd, "poacher")
 		return
 	var p := Person.new()
 	p.setup(sd, "poacher")
@@ -871,4 +896,6 @@ func show_caught(i: int, sd: int) -> void:
 	p.scale = Vector3.ONE * 0.68
 	p.position = [Vector3(-0.36, -0.09, -0.28), Vector3(0.36, -0.09, -0.28), Vector3(0.0, -0.09, 0.42)][i % 3]
 	p.rotation.y = [-0.12, 0.12, 0.0][i % 3]
+	p.set_meta("seat", -1 - i)
+	p.visible = not vacant.has(-1 - i)
 	load_node.add_child(p)

@@ -343,3 +343,11 @@ func _things() -> void:
 	# Feuerlöscher am Einstieg
 	c.cyl(Vector3(0.66, 0.40, -0.80), Vector3(0.66, 0.60, -0.80), 0.045, 0.045, RED, 12)
 	t.cyl(Vector3(0.66, 0.60, -0.80), Vector3(0.66, 0.65, -0.80), 0.022, 0.014, BLACK, 8)
+
+
+## Die Schiebetür rechts, samt Vorhang
+func _doors() -> Array[Dictionary]:
+	var f := _side_door(1.0, PackedVector2Array([Vector2(-0.78, 0.04), Vector2(0.36, 0.04), Vector2(0.36, 0.93), Vector2(-0.78, 0.93)]), PackedVector2Array([Vector2(-0.775, 0.93), Vector2(0.36, 0.93), Vector2(0.365, 1.545), Vector2(-0.775, 1.545)]), 0.750, 0.0)
+	f.slide = Vector3(0.085, 0, 1.10)
+	f.whole = [AABB(Vector3(0.66, 0.93, -0.775), Vector3(0.2, 0.68, 1.145))]
+	return [f]

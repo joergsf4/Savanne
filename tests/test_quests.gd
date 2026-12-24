@@ -1,6 +1,7 @@
 extends "res://tests/test_game.gd"
 ## Spielt jeden Auftragstyp in allen Varianten durch. Lange Wege werden übersprungen,
 ## Winde, Annäherung und Treiben laufen über die echte Physik.
+## Lange Arten lassen sich teilen: "safari/0,safari/1" spielt nur diese Varianten.
 
 
 func tick(n := 1) -> void:
@@ -39,12 +40,15 @@ func run() -> void:
 		main.truck.become(a[3])
 		main.truck.fuel = main.truck.tank_size()
 	for k in QuestFactory.KINDS:
-		if a.size() > 1 and not k in a[1].split(",") and a[1] != "alle":
+		var only := Array(a[1].split(",")).filter(func(x: String) -> bool: return x.begins_with(k + "/")) if a.size() > 1 else []
+		if a.size() > 1 and not k in a[1].split(",") and only.is_empty() and a[1] != "alle":
 			continue
 		for v in ({"delivery": 5, "trailer": 5, "medicine": 4, "search": 1, "passenger": 2, "offroad": 8} as Dictionary).get(k, 3):
 			var q := qm.factory.make(k, base, v)
 			if q == null:
 				runner.check(false, "%s/%d lässt sich nicht erzeugen" % [k, v])
+				continue
+			if not only.is_empty() and not "%s/%d" % [k, v] in only:
 				continue
 			var no := qm.why_not(q)
 			if no != "":
@@ -94,6 +98,8 @@ func run() -> void:
 		await _trailer_edge(qm.factory.make("trailer", base, 3))
 	if (a.size() < 2 or "festnahme" in a[1]):
 		for v in 3:
+			if a.size() > 1 and "festnahme/" in a[1] and not "festnahme/%d" % v in a[1]:
+				continue
 			await _patrol_edge(qm.factory.make("patrol", base, v))
 	if (a.size() < 2 or "jagd" in a[1]):
 		await _chase_edge(base, true)
@@ -769,6 +775,21 @@ func _patrol_edge(q: Quest) -> void:
 	runner.check(qm.active == null, "danach abgeschlossen")
 
 
+## Warten, bis alle ein- oder ausgestiegen sind
+func _settle(q: Quest) -> void:
+	var qm := Game.quests
+	if not qm.boarding():
+		return
+	var i := 0
+	while qm.boarding() and i < 120 * 25:
+		await tick()
+		i += 1
+	print("      ein- oder ausgestiegen nach %.1f s" % (i / 120.0))
+	runner.check(i < 120 * 19, "Niemand bleibt vor der Tür hängen")
+	await tick(60)
+	runner.check(not main.truck.held, "Der Wagen ist danach wieder frei")
+
+
 func _solve(q: Quest) -> void:
 	var qm := Game.quests
 	var s := q.step()
@@ -803,6 +824,7 @@ func _solve(q: Quest) -> void:
 			await tick(int(120 * (float(s.get("dur", 0.0)) + 0.4)))
 			press("interact", false)
 			await tick(5)
+			await _settle(q)
 		"skill":
 			await put(s.pos)
 			await tick(10)

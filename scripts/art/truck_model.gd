@@ -258,3 +258,18 @@ func _windows() -> void:
 	_pane(Vector3(-0.79, 0.93, 2.070), Vector3(0.79, 0.93, 2.070), Vector3(0.72, 1.44, 2.000), Vector3(-0.72, 1.44, 2.000))
 	for sx: float in [-1.0, 1.0]:
 		_pane(Vector3(sx * 0.830, 0.93, -0.77), Vector3(sx * 0.830, 0.93, 2.03), Vector3(sx * 0.752, 1.44, 1.98), Vector3(sx * 0.752, 1.44, -0.52))
+
+
+## Rechts vorn, rechts hinten, links hinten, Heck
+func _doors() -> Array[Dictionary]:
+	var o: Array[Dictionary] = []
+	var f := _side_door(1.0, PackedVector2Array([Vector2(-0.775, 0.205), Vector2(0.31, 0.205), Vector2(0.31, 0.93), Vector2(-0.775, 0.93)]), PackedVector2Array([Vector2(-0.73, 0.93), Vector2(0.272, 0.93), Vector2(0.278, 1.425), Vector2(-0.495, 1.425)]), 0.783, 1.15)
+	f.whole = [AABB(Vector3(0.715, 0.34, -0.50), Vector3(0.09, 0.62, 0.78))]
+	o.append(f)
+	for sx: float in [1.0, -1.0]:
+		var r := _side_door(sx, PackedVector2Array([Vector2(0.315, 0.205), Vector2(0.77, 0.205), Vector2(1.15, 0.6), Vector2(1.15, 0.93), Vector2(0.315, 0.93)]), PackedVector2Array([Vector2(0.35, 0.93), Vector2(1.105, 0.93), Vector2(1.095, 1.425), Vector2(0.35, 1.425)]), 0.783, 1.10)
+		r.whole = [AABB(Vector3(0.715 if sx > 0.0 else -0.805, 0.34, 0.325), Vector3(0.09, 0.62, 0.50))]
+		o.append(r)
+	o.append({"side": 1.0, "low": PackedVector2Array([Vector2(-0.52, 0.345), Vector2(0.52, 0.345), Vector2(0.52, 0.93), Vector2(-0.52, 0.93)]), "up": PackedVector2Array([Vector2(-0.52, 0.93), Vector2(0.52, 0.93), Vector2(0.52, 1.4), Vector2(-0.52, 1.4)]), "deep": Vector2(2.025, 2.165), "hinge": Vector3(0.53, 0, 2.11), "turn": 1.75, "slide": Vector3.ZERO,
+		"whole": [AABB(Vector3(-0.31, 0.36, 2.10), Vector3(0.82, 0.86, 0.32)), AABB(Vector3(-0.58, 0.36, 2.10), Vector3(0.36, 0.17, 0.05))], "tail": true})
+	return o

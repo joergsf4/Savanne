@@ -19,20 +19,21 @@ const FACE := 25.0                            ## so weit lebt das Gesicht
 const FINE := 45.0                            ## so weit federn die Hände nach
 ## Stiele: Abstand der rechten Hand zum Nullpunkt, Nullpunkt bis Spitze
 const SHAFT := {"stick": [0.0, 0.88], "hoe": [0.28, 0.75], "broom": [0.22, 0.80], "pestle": [0.30, 0.70]}
-const TWO := ["camera", "phone", "binocular", "hay", "cloth"]
+const TWO := ["camera", "phone", "binocular", "hay", "cloth", "medbox"]
 ## Mimik: Brauen hoch, Brauen schief, Mund (0 zu, 1 redet, 2 lacht, 3 singt, 4 erschrocken)
 const MOOD := {"cheer": [.007, 0.0, 2], "dance": [.005, .05, 3], "clap": [.004, 0.0, 3], "wave": [.007, 0.0, 2], "laugh": [.005, 0.0, 2],
 	"tell": [.005, .08, 1], "talk": [.002, .05, 0], "selfie": [.006, 0.0, 0], "skip": [.005, 0.0, 2], "surrender": [.008, 0.0, 4], "kneel_up": [.007, .06, 0],
 	"cuffed": [-.003, 0.0, 0], "captive": [-.005, 0.0, 0], "cuff": [-.005, 0.0, 0], "lead": [-.004, 0.0, 0], "photo": [.003, .10, 0], "kneel_photo": [.003, .10, 0],
 	"pound": [-.003, 0.0, 0], "hoe": [-.004, 0.0, 0], "hammer": [-.005, .06, 0], "weave": [-.003, 0.0, 0], "spy": [-.003, 0.0, 0], "kick": [-.003, 0.0, 0]}
 ## Hier wandert der Blick frei umher; bei allem anderen bleibt er bei der Arbeit
-const FREE := ["idle", "", "talk", "sit", "carry", "clap", "cuffed", "captive", "spy", "drum", "lead"]
+const FREE := ["idle", "", "talk", "sit", "carry", "clap", "cuffed", "captive", "spy", "drum", "lead", "climb"]
 
 var act := "idle"
 var sp: Dictionary
 var part := {}
 var phase := 0.0              ## Takt gemeinsamer Arbeit (Stampfen, Seilspringen)
 var jump := 0.0               ## Höhe über dem Boden
+var rig := {}                 ## Vorgaben fürs Ein- und Aussteigen, siehe Boarding
 var hand := ""                ## Gegenstand in der Hand
 var on_head := ""             ## Last auf dem Kopf
 var detail := true
@@ -461,6 +462,8 @@ func _grip() -> void:
 			_hand.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.75), Vector3(0, 0, -0.40))
 		"can":
 			_hand.transform = Transform3D(Basis.from_euler(Vector3(_lag.y * 0.5, 0, 0)), r + Vector3(0, -0.36, 0))
+		"case":
+			_hand.transform = Transform3D(Basis.from_euler(Vector3(_lag.y * 0.5, 0, 0)), r)
 		"weave":
 			# Der Korb liegt im linken Arm, die rechte Hand flicht
 			_hand.transform = Transform3D(Basis.from_euler(Vector3(0.25, 0, 0)), b * (_arm[0].transform * (_fore[0].transform * PALM)) + Vector3(0.15, -0.05, 0.02))
@@ -623,7 +626,7 @@ func _rest_tool(q: PackedFloat32Array) -> void:
 
 ## Kamera, Fernglas oder Heu mit beiden Händen vor dem Bauch
 func _hug(q: PackedFloat32Array) -> void:
-	var x := 0.16 if hand == "hay" else 0.05
+	var x := 0.16 if hand == "hay" or hand == "medbox" else 0.05
 	_touch(q, 0, Vector3(-x, 0.20, -0.24), 0.45)
 	_touch(q, 1, Vector3(x, 0.20, -0.24), 0.45)
 
@@ -1348,6 +1351,72 @@ func _act_spy(q: PackedFloat32Array) -> void:
 	q[TWIST] = sin(_t * 0.35) * 0.30
 	q[HY] = sin(_t * 0.35 + 0.2) * 0.15
 	_at_eye(q, 0.05)
+
+
+# --- Ein- und Aussteigen ---------------------------------------------------------------
+
+## Hüfte, Füße und Griffe gibt Boarding vor; hier werden daraus Gelenke
+func _act_climb(q: PackedFloat32Array) -> void:
+	_loose(q)
+	q[DROP] = rig.drop
+	q[LEAN] = float(rig.lean) + sin(_t * 1.6) * 0.008
+	q[HX] = float(rig.lean) * 0.25
+	var sit: float = rig.sit
+	# Im Sitzen liegen die Hände wie bei den Mitfahrern im Auto
+	q[AL] = lerpf(0.10, 0.65, sit)
+	q[AR] = q[AL]
+	q[EL] = lerpf(0.35, 0.95, sit)
+	q[ER] = q[EL]
+	for i in 2:
+		var o := i * 4
+		var f: Vector3 = rig.feet[i]
+		q[X0 + o] = f.x
+		q[Y0 + o] = f.y
+		q[Z0 + o] = f.z
+		q[F0 + o] = float(rig.tip[i])
+	_trunk(q)
+	if rig.get("cuffed", false):
+		_behind(q)
+		q[HX] = -0.24
+		return
+	for i in 2:
+		var w: float = rig.grip[i]
+		if w <= 0.0:
+			continue
+		var o := i * 3
+		var a := q[AL + o]
+		var z := q[ALZ + o]
+		var e := q[EL + o]
+		var s := q[S0 + i]
+		_reach(q, i, rig.hands[i], 0.35)
+		q[AL + o] = lerpf(a, q[AL + o], w)
+		q[ALZ + o] = lerpf(z, q[ALZ + o], w)
+		q[EL + o] = lerpf(e, q[EL + o], w)
+		q[S0 + i] = lerpf(s, q[S0 + i], w)
+
+
+## Helm mit beiden Händen auf- oder absetzen: rig.k = 0 über dem Kopf, 1 sitzt
+func _act_helmet(q: PackedFloat32Array) -> void:
+	_stand(q)
+	var k: float = rig.get("k", 0.0)
+	var y := 0.80 + (1.0 - k) * 0.20
+	q[HX] = -0.10 * k
+	_touch(q, 0, Vector3(-0.17, y, -0.06 - (1.0 - k) * 0.08), 0.5)
+	_touch(q, 1, Vector3(0.17, y, -0.06 - (1.0 - k) * 0.08), 0.5)
+
+
+var _helmet: MeshInstance3D
+
+
+## k < 0: kein Helm
+func helmet(k: float) -> void:
+	if k >= 0.0 and _helmet == null:
+		_helmet = MeshInstance3D.new()
+		_helmet.mesh = Folk.prop("helmet")
+		_head.add_child(_helmet)
+	if _helmet != null:
+		_helmet.visible = k >= 0.0
+		_helmet.position = Vector3(0, (1.0 - k) * 0.20, (1.0 - k) * -0.08)
 
 
 # --- Gehen und Rennen ------------------------------------------------------------------

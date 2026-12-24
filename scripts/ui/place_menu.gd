@@ -199,7 +199,7 @@ func _ideal(q: Quest) -> String:
 
 func _task(q: Quest) -> void:
 	if Game.quests.do_task(q):
-		if Game.quests.tasks_at(place).is_empty():
+		if Game.quests.boarding() or Game.quests.tasks_at(place).is_empty():
 			closed.emit()
 		else:
 			_fill()

@@ -49,6 +49,7 @@ func run() -> void:
 			await tick(10)
 			if k == "breakdown":
 				await pic("danach" + ("2" if far else ""))
+			await _settle(q)         # Fahrgäste brauchen einen Moment
 			runner.check(want in hint and q.idx == 1 and not q.cargo.is_empty() and main._overlay == null, "%s aus %.0f m %s: \"%s\", Schritt %d" % [k, d, "über das Ortsmenü" if far else "direkt", hint, q.idx])
 			qm.abandon()
 			for n in get_tree().get_nodes_in_group("leftover"):

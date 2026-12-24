@@ -13,6 +13,7 @@ var secured := false          ## alle tragen Handschellen
 var aboard := 0               ## Jäger hinten im Auto
 var done := false             ## alle sitzen
 var waiting := false          ## das Auto ist zu weit weg oder fährt
+var board_by: Boarding        ## regelt Türen, Tritte und Plätze
 var _work := {}               ## Wildhüter -> Jäger, um den er sich kümmert
 var _cuffed: Array[Person] = []
 var _busy := 0.0
@@ -80,6 +81,8 @@ func _arrest(dt: float) -> void:
 	_busy = 0.0
 	for i in rangers.size():
 		var r := rangers[i]
+		if r.has_meta("climb"):
+			continue               # steigt noch aus
 		var c: Person = _work.get(r)
 		if c == null or c in _cuffed:
 			c = _next(r)
@@ -132,24 +135,29 @@ func board(dt: float, ready: bool) -> void:
 		return
 	if waiting:
 		for p in rangers + caught:
-			if p.walking():
+			if p.walking() and p.is_processing():
 				p.halt()
 		return
 	_t += dt
-	var tr := Game.truck
-	var tail := tr.global_transform * Vector3(0, 0, 2.75)
 	if _t > PATIENCE:
 		for p in caught.duplicate():
 			_climb(p)
+		board_by.hurry()
 		done = true
 		return
+	var tail := board_by.stand(Game.truck.caught_seat(aboard))
+	# Einer nach dem anderen: der Nächste folgt, wenn der Platz vor der Tür frei ist
+	var busy := caught.any(func(p: Person) -> bool: return p.has_meta("climb"))
 	for i in range(caught.size() - 1, -1, -1):
 		var p := caught[i]
-		if WorldGen.flat_dist(p.global_position, tail) < 0.75:
+		if p.has_meta("climb"):
+			continue
+		if WorldGen.flat_dist(p.global_position, tail) < 1.3 and not busy:
+			busy = true
 			_climb(p)
 			continue
 		# Nacheinander, damit niemand in den Vordermann läuft
-		var free := true
+		var free := not busy or WorldGen.flat_dist(p.global_position, tail) > 2.0
 		for q in caught:
 			if q != p and WorldGen.flat_dist(q.global_position, tail) < WorldGen.flat_dist(p.global_position, tail) and WorldGen.flat_dist(q.global_position, p.global_position) < 0.8:
 				free = false
@@ -163,7 +171,9 @@ func board(dt: float, ready: bool) -> void:
 		if r == null or not r.visible:
 			continue
 		left += 1
-		if i < caught.size():
+		if r.has_meta("climb"):
+			continue
+		if i < caught.size() and not caught[i].has_meta("climb"):
 			var c := caught[i]
 			var back := r.global_position - c.global_position
 			back.y = 0.0
@@ -185,18 +195,14 @@ func board(dt: float, ready: bool) -> void:
 		else:
 			r.pose = ""
 			r.pace = 2.2
-			var door := tr.global_transform * Vector3(1.45, 0, 0.1 if i == 0 else 0.85)
-			if WorldGen.flat_dist(r.global_position, door) < 0.5:
-				r.visible = false
-				Game.sfx("door")
-			else:
-				r.walk_to(door)
-	done = left == 0
+			board_by.enter(r, i)
+	done = left == 0 and caught.is_empty()
 
 
 func _climb(p: Person) -> void:
-	caught.erase(p)
-	p.queue_free()
-	Game.truck.show_caught(aboard, p.seed_)
+	var n := aboard
 	aboard += 1
-	Game.sfx("door")
+	board_by.enter(p, Game.truck.caught_seat(n), func() -> void:
+		caught.erase(p)
+		p.queue_free()
+		Game.truck.show_caught(n, p.seed_))

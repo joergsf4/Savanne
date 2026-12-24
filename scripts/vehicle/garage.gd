@@ -87,7 +87,7 @@ const CARS := {
 		"steer": 0.66, "drag": 1.0, "bog": 1.15, "frail": 1.1,
 		"tq": 0.82, "final": 3.35, "high": 1.2, "modes": [0], "mode": 0, "locks": 0, "use": 1.4, "tank": 65.0, "winch": [0.0, 0.0], "hitch": Vector3.INF,
 		"rack": Vector3(0, 0.20, 0.10),
-		"driver": Vector3(-0.40, 0.72, -1.22), "seats": [Vector3(0.40, 0.72, -1.22), Vector3(0.45, 0.70, -0.32), Vector3(-0.45, 0.70, -0.32), Vector3(0.45, 0.70, 0.50), Vector3(-0.45, 0.70, 0.50), Vector3(0.0, 0.70, 0.50)],
+		"driver": Vector3(-0.40, 0.72, -1.22), "seats": [Vector3(0.45, 0.70, -0.32), Vector3(-0.45, 0.70, -0.32), Vector3(0.45, 0.70, 0.50), Vector3(-0.45, 0.70, 0.50), Vector3(0.0, 0.70, 0.50), Vector3(0.40, 0.72, -1.22)],
 		"beds": [Vector3(0, 0.42, 1.55)], "eye_hood": Vector3(0, 1.20, -1.95), "eye": Vector3(-0.38, 1.215, -1.26), "cam": [7.8, 7.8, 7.8],
 		"lamps": Vector3(0.6, 0.42, -2.22), "rides": 2, "people": 8, "loads": 1, "cargo": 300.0,
 		"best": ["passenger"], "pace": 0.98, "sound": [1.18, 0.9, "engine"],

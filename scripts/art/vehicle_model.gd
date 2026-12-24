@@ -61,6 +61,12 @@ var _lenses: Dictionary = {}      ## head, far, tail, rev, amber, dash: je ein B
 var _glow: Dictionary = {}        ## dazu das leuchtende Material
 var _panes := MeshKit.new()
 var high := false                 ## Fernlicht an
+var _inst: Dictionary = {}        ## Baukasten -> sichtbares Netz
+var _shut: Dictionary = {}        ## Netze mit geschlossenen Türen
+var _ajar: Dictionary = {}        ## Karosserie ohne Türblätter
+var _leaves: Array[Node3D] = []   ## je Tür ein bewegliches Blatt
+var _swing_k := PackedFloat32Array()
+var _is_open := false
 
 
 func _init() -> void:
@@ -69,7 +75,8 @@ func _init() -> void:
 		_glow[q[0]] = _emissive(Color.WHITE, q[1])
 	_build()
 	for kind: String in _kits:
-		add_child(_mesh(_kits[kind], mat(kind)))
+		_inst[kind] = _mesh(_kits[kind], mat(kind))
+		add_child(_inst[kind])
 	for kind: String in _lenses:
 		add_child(_mesh(_lenses[kind], _glow[kind]))
 	_finish_glass()
@@ -78,6 +85,263 @@ func _init() -> void:
 ## Hier setzt jedes Fahrzeug seine Teile zusammen.
 func _build() -> void:
 	pass
+
+
+# --- Türen -----------------------------------------------------------------
+# Geschlossen gehört jede Tür zum Blech und kostet nichts. Erst wenn jemand ein- oder aussteigt,
+# wird sie aus denselben Dreiecken herausgeschnitten.
+
+## Je Tür: cut = Umrisse in (z, y), an der Hecktür in (x, y); deep = Dicke quer dazu (Betrag von x, an der
+## Hecktür z); whole = Kästen, deren Teile ganz mitgehen; hinge = Angel, turn = Winkel, slide = Weg einer Schiebetür
+func _doors() -> Array[Dictionary]:
+	return []
+
+
+## Umriss des Fensterteils: Rahmen folgt der Neigung der Seitenscheibe
+func _side_door(sx: float, low: PackedVector2Array, up: PackedVector2Array, x_in: float, turn: float) -> Dictionary:
+	var z := INF
+	for q in low:
+		z = minf(z, q.x)
+	return {"side": sx, "low": low, "up": up, "deep": Vector2(x_in, x_out + 0.045), "hinge": Vector3(sx * x_out, 0, z), "turn": sx * turn, "slide": Vector3.ZERO, "whole": [], "tail": false}
+
+
+## Tür i öffnen: k = 0 zu, 1 offen
+func swing(i: int, k: float) -> void:
+	if _leaves.is_empty():
+		_carve()
+	if i < 0 or i >= _leaves.size():
+		return
+	_swing_k[i] = k
+	var d: Dictionary = _leaves[i].get_meta("door")
+	var e := k * k * (3.0 - 2.0 * k)
+	var h: Vector3 = d.hinge
+	var b := Basis(Vector3.UP, float(d.turn) * e)
+	var o := h - b * h
+	if d.slide != Vector3.ZERO:
+		# Erst aus der Flucht heraus, dann nach hinten
+		o = (d.slide as Vector3) * Vector3(smoothstep(0.0, 0.18, k), 0, smoothstep(0.10, 1.0, k))
+	_leaves[i].transform = Transform3D(b, o)
+	var any := false
+	for v in _swing_k:
+		any = any or v > 0.0
+	for l in _leaves:
+		l.visible = any
+		if l.has_meta("glass"):
+			(l.get_meta("glass") as Node3D).visible = glass.visible
+	if any == _is_open:
+		return
+	_is_open = any
+	for kind: String in _inst:
+		(_inst[kind] as MeshInstance3D).mesh = (_ajar if any else _shut)[kind]
+
+
+func door_count() -> int:
+	return _doors().size()
+
+
+func _carve() -> void:
+	var ds := _doors()
+	if ds.is_empty():
+		return
+	var kits := _kits.duplicate()
+	kits["glass"] = _panes
+	_inst["glass"] = glass
+	var parts: Array[Dictionary] = []
+	for d in ds:
+		d["planes"] = [d.low, d.up].filter(func(q: PackedVector2Array) -> bool: return not q.is_empty()).map(func(q: PackedVector2Array) -> Array[Vector3]: return _planes(q))
+		var lo := Vector2(INF, INF)
+		var hi := -lo
+		for q: Vector2 in Array(d.low as PackedVector2Array) + Array(d.up as PackedVector2Array):
+			lo = lo.min(q)
+			hi = hi.max(q)
+		d["lo"] = lo
+		d["hi"] = hi
+		parts.append({})
+	for kind: String in kits:
+		var src: MeshKit = kits[kind]
+		var body := _kit()
+		var out: Array[MeshKit] = []
+		for d in ds:
+			out.append(_kit())
+		var from := 0
+		var n := src.v.size()
+		var i := 0
+		while i < n:
+			var a := src.v[i]
+			var b := src.v[i + 1]
+			var c := src.v[i + 2]
+			var lo := a.min(b).min(c)
+			var hi := a.max(b).max(c)
+			var rest: Array[PackedVector3Array] = []
+			for j in ds.size():
+				var d := ds[j]
+				var took := false
+				for w: AABB in d.whole:
+					if w.has_point(lo) and w.has_point(hi):
+						took = true
+						break
+				if took:
+					_copy(body, src, from, i)
+					from = i + 3
+					_copy(out[j], src, i, i + 3)
+					break
+				if d.tail:
+					if hi.z < d.deep.x or lo.z > d.deep.y or hi.x < d.lo.x or lo.x > d.hi.x or hi.y < d.lo.y or lo.y > d.hi.y:
+						continue
+				else:
+					var near := lo.x if d.side > 0.0 else -hi.x
+					var far := hi.x if d.side > 0.0 else -lo.x
+					if far < d.deep.x or near > d.deep.y or hi.z < d.lo.x or lo.z > d.hi.x or hi.y < d.lo.y or lo.y > d.hi.y:
+						continue
+				if from <= i:
+					_copy(body, src, from, i)
+					from = i + 3
+					rest = [PackedVector3Array([a, b, c])]
+				# Große Bleche reichen über mehrere Türen: Was hier übrig bleibt, geht an die nächste
+				rest = _slice(d, rest, src.n[i], src.c[i], out[j])
+			for piece in rest:
+				_fan(body, piece, src.n[i], src.c[i])
+			i += 3
+		_copy(body, src, from, n)
+		if kind == "paint":
+			for j in ds.size():
+				_jamb(ds[j], body, out[j])
+		_shut[kind] = (_inst[kind] as MeshInstance3D).mesh
+		_ajar[kind] = body.commit()
+		for j in ds.size():
+			parts[j][kind] = out[j]
+	for j in ds.size():
+		var l := Node3D.new()
+		l.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		l.set_meta("door", ds[j])
+		l.visible = false
+		var tr: MeshKit = parts[j]["trim"]
+		_sash(ds[j], tr)
+		for kind: String in parts[j]:
+			var k: MeshKit = parts[j][kind]
+			if k.v.is_empty():
+				continue
+			var mi := _mesh(k, (_inst[kind] as MeshInstance3D).material_override)
+			if kind == "glass":
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				l.set_meta("glass", mi)
+			l.add_child(mi)
+		add_child(l)
+		_leaves.append(l)
+	_swing_k.resize(ds.size())
+
+
+static func _copy(to: MeshKit, src: MeshKit, a: int, b: int) -> void:
+	if b > a:
+		to.v.append_array(src.v.slice(a, b))
+		to.n.append_array(src.n.slice(a, b))
+		to.c.append_array(src.c.slice(a, b))
+
+
+## Halbebenen eines konvexen Umrisses, innen negativ
+static func _planes(p: PackedVector2Array) -> Array[Vector3]:
+	var o: Array[Vector3] = []
+	var mid := Vector2.ZERO
+	for q in p:
+		mid += q / p.size()
+	for i in p.size():
+		var a := p[i]
+		var m := (p[(i + 1) % p.size()] - a).normalized().orthogonal()
+		if m.dot(mid - a) > 0.0:
+			m = -m
+		o.append(Vector3(m.x, m.y, -m.dot(a)))
+	return o
+
+
+## Flächenstücke am Türumriss teilen: innen kommt ans Türblatt, der Rest zurück
+func _slice(d: Dictionary, from: Array[PackedVector3Array], n: Vector3, col: Color, leaf: MeshKit) -> Array[PackedVector3Array]:
+	var side: float = d.side
+	var tail: bool = d.tail
+	var rest := from
+	for pl: Array[Vector3] in d.planes:
+		var next: Array[PackedVector3Array] = []
+		for piece in rest:
+			var cur := piece
+			for i in pl.size() + 2:
+				var f := PackedFloat32Array()
+				var inside := 0
+				for q in cur:
+					var e := 0.0
+					if i < pl.size():
+						e = pl[i].x * (q.x if tail else q.z) + pl[i].y * q.y + pl[i].z
+					else:
+						var w := q.z if tail else q.x * side
+						e = d.deep.x - w if i == pl.size() else w - d.deep.y
+					f.append(e)
+					inside += int(e <= 0.0001)
+				if inside == cur.size():
+					continue
+				if inside == 0:
+					next.append(cur)
+					cur = PackedVector3Array()
+					break
+				var ins := PackedVector3Array()
+				var outs := PackedVector3Array()
+				for j in cur.size():
+					var k := (j + 1) % cur.size()
+					if f[j] <= 0.0:
+						ins.append(cur[j])
+					else:
+						outs.append(cur[j])
+					if (f[j] <= 0.0) != (f[k] <= 0.0):
+						var m := cur[j].lerp(cur[k], f[j] / (f[j] - f[k]))
+						ins.append(m)
+						outs.append(m)
+				if outs.size() >= 3:
+					next.append(outs)
+				cur = ins
+				if cur.size() < 3:
+					break
+			if cur.size() >= 3:
+				_fan(leaf, cur, n, col)
+		rest = next
+	return rest
+
+
+static func _fan(k: MeshKit, p: PackedVector3Array, n: Vector3, col: Color) -> void:
+	for i in range(1, p.size() - 1):
+		for q: Vector3 in [p[0], p[i], p[i + 1]]:
+			k.v.append(q)
+			k.n.append(n)
+			k.c.append(col)
+
+
+## Schnittflächen schließen: Falz an Türblatt und Rahmen
+func _jamb(d: Dictionary, body: MeshKit, leaf: MeshKit) -> void:
+	var p: PackedVector2Array = d.low
+	var mid := Vector2.ZERO
+	for q in p:
+		mid += q / p.size()
+	for i in p.size():
+		var a := p[i]
+		var b := p[(i + 1) % p.size()]
+		var m := (b - a).normalized().orthogonal()
+		if m.dot(mid - a) > 0.0:
+			m = -m
+		var pt := func(q: Vector2, w: float) -> Vector3: return Vector3(q.x, q.y, w) if d.tail else Vector3(float(d.side) * w, q.y, q.x)
+		var o := Vector3(m.x, m.y, 0) if d.tail else Vector3(0, m.y, m.x)
+		var w0: float = d.deep.x
+		var w1: float = float(d.deep.y) - 0.045
+		leaf.quad_n(pt.call(a, w0), pt.call(b, w0), pt.call(b, w1), pt.call(a, w1), paint.darkened(0.12), o)
+		body.quad_n(pt.call(a, w0), pt.call(b, w0), pt.call(b, w1), pt.call(a, w1), paint.darkened(0.30), -o)
+
+
+## Schmaler Rahmen um die Türscheibe
+func _sash(d: Dictionary, k: MeshKit) -> void:
+	var p: PackedVector2Array = d.up
+	if p.is_empty() or d.get("bare", false):
+		return
+	var pts: Array[Vector3] = []
+	for q in p:
+		var x := lerpf(x_out - 0.030, x_top - 0.012, clampf((q.y - y_belt) / (y_roof - y_belt), 0.0, 1.0))
+		pts.append(Vector3(q.x, q.y, float(d.deep.y) - 0.065) if d.tail else Vector3(float(d.side) * x, q.y, q.x))
+	pts.append(pts[0])
+	k.tube(pts, 0.013, TRIM, 6)
 
 
 ## Der Fahrer; nur das Motorrad bringt einen eigenen mit
