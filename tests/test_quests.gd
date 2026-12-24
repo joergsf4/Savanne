@@ -89,7 +89,80 @@ func run() -> void:
 		await _combo(base)
 	if (a.size() < 2 or "scheu" in a[1]):
 		await _shy(base)
+	if (a.size() < 2 or "gebiet" in a[1]):
+		await _areas(base)
 	Game.playing = false
+
+
+## Was gesucht werden muss, liegt im Gebiet, aber nie dort, wo Karte und Kompass hinzeigen
+func _areas(base: Dictionary) -> void:
+	var qm := Game.quests
+	var seen := {}
+	var bad := PackedStringArray()
+	for k: String in ["winch", "breakdown", "animal", "patrol", "search", "safari"]:
+		for i in 24:
+			var q := qm.factory.make(k, base, i % 3)
+			if q == null:
+				continue
+			for s: Dictionary in q.steps:
+				if float(s.get("area", 0.0)) <= 0.0:
+					continue
+				var real: Vector3 = s.real if s.has("real") else main.world.herd_spots[s.herd].pos
+				var off := WorldGen.flat_dist(real, s.pos)
+				seen[k] = int(seen.get(k, 0)) + 1
+				if off > float(s.area) * 0.75 or off < float(s.area) * 0.25:
+					bad.append("%s %.0f/%.0f" % [k, off, s.area])
+	runner.check(bad.is_empty() and seen.size() == 6, "Suchgebiete stimmen: %s %s" % [seen, bad])
+	var w := qm.factory.make("winch", base, 0)
+	qm.start(w)
+	runner.check(qm.area_of(w) == 0.0, "Die blockierte Piste ist genau bekannt")
+	qm.abandon()
+	# Panne: Anzeige verrät nichts, bis das Auto gefunden ist
+	var q := qm.factory.make("breakdown", base, 0)
+	qm.start(q)
+	await _solve(q)
+	var s := q.step()
+	var real: Vector3 = s.real
+	runner.check(s.t == "search" and qm.goal_pos(q) == s.pos and WorldGen.flat_dist(qm.goal_pos(q), real) > 40.0, "Kompass zeigt auf das Gebiet, nicht auf das Auto")
+	var away := (s.pos as Vector3) - real
+	away.y = 0.0
+	await put((s.pos as Vector3) + away.normalized() * float(s.area) * 0.5)
+	runner.check(qm.inside(q) and q.idx == 1, "Im Gebiet, aber noch nicht gefunden")
+	s["seek"] = 89.9
+	await tick(60)
+	runner.check(is_equal_approx(float(s.area), 80.0) and WorldGen.flat_dist(s.pos, real) < float(s.area), "Nach langer Suche wird das Gebiet kleiner und stimmt noch")
+	await _solve(q)
+	runner.check(q.idx == 2 and qm.area_of(q) == 0.0 and WorldGen.flat_dist(qm.goal_pos(q), real) < 5.0, "Gefunden: jetzt ist die Stelle markiert")
+	qm.abandon()
+	# Safari: erst suchen, dann heranschleichen; übersteht Speichern und Laden
+	q = qm.factory.make("safari", base, 0)
+	qm.start(q)
+	await _solve(q)
+	s = q.step()
+	var h := qm._herd(s.herd)
+	runner.check(qm.area_of(q) > 0.0 and qm.step_text(q) == s.look, "Safari beginnt mit Suchen: %s" % qm.step_text(q))
+	await put(h.center() + Vector3(140, 0, 0))
+	runner.check(h.nearest(main.truck.global_position) < 110.0 or qm.area_of(q) > 0.0 and qm.prompt == "", "Kein Meterhinweis, solange nichts zu sehen ist")
+	await put(h.center() + Vector3(85, 0, 0))
+	runner.check(qm.area_of(q) == 0.0 and qm.step_text(q) == s.text and qm.prompt != "", "Herde entdeckt: %s" % qm.prompt)
+	runner.check(qm.area_of(Quest.from_dict(q.to_dict())) == 0.0, "Der Fund bleibt gespeichert")
+	qm.abandon()
+	# Zu laut am Lager: Es zieht um und muss neu gesucht werden
+	q = qm.factory.make("patrol", base, 0)
+	qm.start(q)
+	while q.step().t != "calm":
+		qm._advance(q)
+	await tick(5)
+	s = q.step()
+	var camp := q.nodes[s.ent] as Node3D
+	var was := camp.global_position
+	q.stress = 2.0
+	qm._step(q, 0.01)
+	var moved := WorldGen.flat_dist(camp.global_position, was)
+	runner.check(moved > 1.0 and qm.area_of(q) == 160.0 and WorldGen.flat_dist(qm.goal_pos(q), camp.global_position) < 111.0 and WorldGen.flat_dist(qm.goal_pos(q), camp.global_position) > 49.0, "Verlegtes Lager wird wieder zum Suchgebiet (%.0f m weiter)" % moved)
+	await put(camp.global_position + Vector3(60, 0, 0))
+	runner.check(qm.area_of(q) == 0.0, "Lager wiedergefunden")
+	qm.abandon()
 
 
 ## Fahrgast, Ladung und Anhänger zusammen, aber nichts davon doppelt

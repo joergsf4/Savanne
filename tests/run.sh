@@ -9,7 +9,7 @@ jobs=()
 for t in "$@"; do
   case $t in
     drive) for p in stand shake hill turn trailer brems; do jobs+=("drive $p"); done ;;
-    quests) for p in delivery,winch medicine,passenger breakdown,animal trailer patrol festnahme jagd search,project safari kombi,scheu; do jobs+=("quests $p"); done ;;
+    quests) for p in delivery,winch medicine,passenger breakdown,animal trailer patrol festnahme jagd search,project safari kombi,scheu gebiet; do jobs+=("quests $p"); done ;;
     hitch) for p in 0 1; do jobs+=("hitch $p"); done ;;
     dorf) for p in 3 7; do jobs+=("dorf $p"); done ;;
     *) jobs+=("$t") ;;

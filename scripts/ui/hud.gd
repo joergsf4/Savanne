@@ -203,20 +203,24 @@ func _compass() -> void:
 		_txt(gc + Vector2(-50, 32), UiKit.dist(Vector2(g.x, g.z).length()), 14, col, HORIZONTAL_ALIGNMENT_CENTER, 100)
 	for oq in quests.running:
 		# Die übrigen Ziele klein, damit man sie auf dem Weg mitnehmen kann
-		var op := quests.target_pos(oq)
-		if oq == quests.active or op == Vector3.INF:
+		var op := quests.goal_pos(oq)
+		if oq == quests.active or op == Vector3.INF or quests.inside(oq):
 			continue
 		var od := op - truck.global_position
 		var ox := clampf(wrapf(atan2(od.x, -od.z) - head, -PI, PI) / 1.25, -1, 1) * (w * 0.5 - 14)
 		draw_circle(o + Vector2(w * 0.5 + ox, 41), 5.0, Color(UiKit.PAPER, 0.85), true, -1.0, true)
-	var t := quests.target_pos()
-	if t != Vector3.INF:
+	var t := quests.goal_pos(quests.active) if quests.active != null else Vector3.INF
+	if t != Vector3.INF and quests.inside(quests.active):
+		var iw := _font.get_string_size("Im Suchgebiet", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 16.0
+		_box(Rect2(-iw * 0.5, 46, iw, 22), Color(0.13, 0.08, 0.04, 0.55))
+		_txt(Vector2(-100, 62), "Im Suchgebiet", 15, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 200)
+	elif t != Vector3.INF:
 		var d := t - truck.global_position
 		var a := wrapf(atan2(d.x, -d.z) - head, -PI, PI)
 		var x := clampf(a / 1.25, -1, 1) * (w * 0.5 - 14)
 		var c := o + Vector2(w * 0.5 + x, 42)
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(8, 6), c + Vector2(-8, 6)]), UiKit.GOLD)
-		var dist := Vector2(d.x, d.z).length()
+		var dist := quests.goal_dist(quests.active)
 		if Game.touch:
 			var dw := _font.get_string_size(UiKit.dist(dist), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 12.0
 			_box(Rect2(c + Vector2(-dw * 0.5, 9), Vector2(dw, 20)), Color(0.13, 0.08, 0.04, 0.55))
@@ -241,7 +245,7 @@ func _quest() -> void:
 	var w := 340.0 if Game.touch else 400.0
 	var at := _corner()
 	var o := Vector2.ZERO
-	var st: String = q.step().get("text", "")
+	var st := quests.step_text(q)
 	var th := _font.get_multiline_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17).y
 	var extra := (34.0 if not q.cargo.is_empty() else 0.0) + (24.0 if q.time_left >= 0.0 else 0.0)
 	if Game.touch:
@@ -283,7 +287,7 @@ func _others(at: Vector2, w: float, y: float, k: float) -> void:
 			continue
 		y += 6.0
 		_box(Rect2(0, y, w, 34), Color(0.13, 0.08, 0.04, 0.5))
-		var right := UiKit.dist(WorldGen.flat_dist(quests.target_pos(q), truck.global_position))
+		var right := "im Suchgebiet" if quests.inside(q) else UiKit.dist(quests.goal_dist(q))
 		if q.time_left > 0.0:
 			right = "%d:%02d" % [int(q.time_left) / 60, int(q.time_left) % 60]
 		if first and not Game.touch and not Game.using_pad:

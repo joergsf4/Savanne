@@ -612,4 +612,27 @@ func run() -> void:
 		free_cam(tr * Vector3(-4.5, 1.6, -3.5), tr * Vector3(0, 0.8, 0))
 		await grab("safari_gaeste")
 		qm.abandon()
+	if want("gebiet"):
+		main.cam.make_current()
+		var qm := Game.quests
+		Game.clock = 10.0
+		for k: String in ["breakdown", "safari"]:
+			var q := qm.factory.make(k, w.places[0], 0)
+			qm.start(q)
+			qm._advance(q)
+		main.hud._banner = {}
+		main.hud._toasts.clear()
+		main.toggle_map()
+		await grab("gebiet_karte")
+		main.toggle_map()
+		await grab("gebiet_fern")
+		qm.pin(qm.running[0])
+		var s: Dictionary = qm.active.step()
+		var off := (s.pos as Vector3) - (s.real as Vector3)
+		await at(w.ground(s.pos.x + off.x * 0.3, s.pos.z + off.z * 0.3))
+		main.hud._toasts.clear()
+		await grab("gebiet_drin")
+		main.open_journal()
+		await grab("gebiet_buch")
+		main._close_overlay()
 	Game.playing = false

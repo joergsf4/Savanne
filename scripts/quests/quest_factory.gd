@@ -133,6 +133,12 @@ func _load(place: Dictionary, prompt: String, text: String, cargo: Dictionary, e
 	return {"t": "act", "pos": yards[place.id], "r": 9.0, "prompt": prompt, "text": text, "do": [["load", cargo]] + extra}
 
 
+## Mitte eines Suchgebiets mit Radius r, in dem p liegt, aber nie in der Mitte
+func _around(p: Vector3, r: float) -> Vector3:
+	var a := rng.randf() * TAU
+	return p + Vector3(cos(a), 0, sin(a)) * r * rng.randf_range(0.3, 0.72)
+
+
 func _drop(place: Dictionary, prompt: String, text: String) -> Dictionary:
 	return {"t": "act", "pos": yards[place.id], "r": 9.0, "prompt": prompt, "text": text, "do": [["unload"]]}
 
@@ -222,7 +228,7 @@ func _winch(a: Dictionary, v: int) -> Quest:
 		q.text = "%s ist mit dem Auto im Schlamm versunken. Nimm die Winde, aber fahr selbst nicht hinein." % n
 		q.entities = _mud_people(m, "stuck", n)
 		q.steps = [
-			{"t": "search", "pos": m.pos, "area": 0.0, "r": 32.0, "text": "Zum Schlammloch fahren"},
+			{"t": "search", "pos": _around(m.pos, 150.0), "area": 150.0, "real": m.pos, "r": 45.0, "text": "%s im markierten Gebiet suchen, das Auto steckt in einem Schlammloch" % n},
 			{"t": "pull", "ent": "obj", "dist": float(m.r) + 5.0, "text": "Auto mit der Winde aus dem Schlamm ziehen"},
 			{"t": "act", "ent": "who", "r": 14.0, "prompt": "Mit %s sprechen" % n, "text": "Nachsehen, ob es %s gut geht" % n, "do": []},
 		]
@@ -331,7 +337,7 @@ func _search(v: Dictionary) -> Quest:
 		{"id": "who", "kind": "person", "pos": w.ground(p.x + cos(a) * 1.9, p.z + sin(a) * 1.9), "yaw": atan2(cos(a), sin(a)), "seed": sd, "label": n},
 	]
 	q.steps = [
-		{"t": "search", "pos": p + Vector3(rng.randf_range(-150, 150), 0, rng.randf_range(-150, 150)), "area": 230.0, "real": p, "r": 40.0, "text": "Nach dem Lagerfeuer Ausschau halten und %s finden" % n},
+		{"t": "search", "pos": _around(p, 230.0), "area": 230.0, "real": p, "r": 40.0, "text": "Nach dem Lagerfeuer Ausschau halten und %s finden" % n},
 		{"t": "act", "ent": "who", "r": 13.0, "dur": 1.5, "prompt": "%s einsteigen lassen" % n, "text": "Bei %s anhalten" % n, "do": [["remove", "who"], ["load", {"name": n, "model": "", "mass": 70.0, "limit": 2.4, "q": 1.0, "people": true, "seed": sd}]]},
 		_drop(v, "%s aussteigen lassen" % n, "%s nach Hause bringen, nach %s" % [n, v.name]),
 	]
@@ -443,6 +449,7 @@ func _safari(a: Dictionary, v: int) -> Quest:
 		{"name": "Fotografin" if close else "Reisegruppe", "model": "", "mass": 80.0 * seeds.size(), "limit": 2.4, "q": 1.0, "people": true, "guests": seeds})]
 	for i in tour.size():
 		q.steps.append({"t": "shoot", "herd": int(tour[i].id), "r": 30.0 if close else 45.0, "tight": 20.0 if close else 27.0, "dur": 7.0 if close else 5.0,
+			"pos": _around(tour[i].pos, 240.0), "area": 240.0, "see": 90.0, "look": "%s im markierten Gebiet suchen%s" % [names[i], "" if tour.size() == 1 else " (%d von %d)" % [i + 1, tour.size()]],
 			"text": "Leise an die %s heranfahren und anhalten%s" % [names[i], "" if tour.size() == 1 else " (%d von %d)" % [i + 1, tour.size()]]})
 	q.steps.append(_drop(b, "Aussteigen lassen", ("Fotografin %s bringen" if close else "Reisegruppe %s bringen") % WorldGen.to(b)))
 	q.reward = _pay(km, 100 if close else 80 + 25 * tour.size())
@@ -460,7 +467,6 @@ func _breakdown(a: Dictionary, v: int) -> Quest:
 		["Benzinkanister", "canister", "Tank leer", "Kanister einfüllen"],
 		["Wasser", "water", "Kühler kocht", "Kühlwasser auffüllen"],
 	][_pick(3, v)]
-	var off := Vector3(rng.randf_range(-75, 75), 0, rng.randf_range(-75, 75))
 	var p: Vector3 = s.pos
 	var q := Quest.new()
 	q.title = "%s bei %s" % [part[2], n]
@@ -471,7 +477,7 @@ func _breakdown(a: Dictionary, v: int) -> Quest:
 	]
 	q.steps = [
 		_load(a, "%s einladen" % part[0], "%s %s holen" % [part[0], WorldGen.at(a)], {"name": part[0], "model": part[1], "mass": 60.0, "limit": 4.0, "q": 1.0, "people": false}),
-		{"t": "search", "pos": p + off, "area": 120.0, "real": p, "r": 38.0, "text": "%s im markierten Gebiet suchen" % n},
+		{"t": "search", "pos": _around(p, 160.0), "area": 160.0, "real": p, "r": 38.0, "text": "%s im markierten Gebiet suchen" % n},
 		{"t": "act", "ent": "car", "r": 11.0, "dur": 4.0, "prompt": part[3], "text": "%s helfen: %s" % [n, part[3]], "do": [["unload"]]},
 	]
 	q.reward = _pay(_km(a.pos, p), 80)
@@ -493,7 +499,7 @@ func _animal(a: Dictionary, v: int) -> Quest:
 			q.text = "Eine junge Antilope hat sich verletzt. Nähere dich im Schritttempo und bring sie zur Rangerstation."
 			q.entities = [{"id": "ani", "kind": "antelope", "pos": s.pos, "yaw": rng.randf() * TAU, "label": "Antilope"}]
 			q.steps = [
-				{"t": "search", "pos": s.pos + Vector3(rng.randf_range(-40, 40), 0, rng.randf_range(-40, 40)), "area": 80.0, "real": s.pos, "r": 55.0, "text": "Verletzte Antilope suchen"},
+				{"t": "search", "pos": _around(s.pos, 140.0), "area": 140.0, "real": s.pos, "r": 50.0, "text": "Verletzte Antilope im markierten Gebiet suchen"},
 				{"t": "calm", "ent": "ani", "r": 10.0, "text": "Im Schritttempo (unter 10 km/h) nähern"},
 				{"t": "act", "ent": "ani", "r": 11.0, "dur": 2.5, "prompt": "Antilope verladen", "text": "Antilope behutsam verladen", "do": [["remove", "ani"], ["load", {"name": "Antilope", "model": "antelope", "mass": 45.0, "limit": 1.9, "q": 1.0, "people": true}]]},
 				_drop(ranger, "Den Rangern übergeben", "Antilope zur Rangerstation bringen"),
@@ -509,7 +515,7 @@ func _animal(a: Dictionary, v: int) -> Quest:
 			q.entities = _mud_people(m, "calf", "Ranger")
 			q.entities[1]["role"] = "ranger"
 			q.steps = [
-				{"t": "search", "pos": m.pos, "area": 0.0, "r": 32.0, "text": "Zum Schlammloch fahren"},
+				{"t": "search", "pos": _around(m.pos, 150.0), "area": 150.0, "real": m.pos, "r": 45.0, "text": "Elefantenkalb im markierten Gebiet suchen"},
 				{"t": "pull", "ent": "obj", "dist": float(m.r) + 3.0, "text": "Kalb langsam mit der Winde herausziehen"},
 				{"t": "act", "ent": "obj", "r": 14.0, "dur": 2.0, "prompt": "Gurt lösen", "text": "Beim Kalb anhalten und den Gurt lösen", "do": []},
 			]
@@ -529,7 +535,7 @@ func _animal(a: Dictionary, v: int) -> Quest:
 			q.text = "Eine Rinderherde findet das Wasser nicht. Fahr langsam hinter ihr her und treib sie zur Wasserstelle."
 			q.entities = [{"id": "herd", "kind": "cattle", "pos": s.pos, "yaw": 0.0, "goal": wa.pos, "label": "Rinder"}]
 			q.steps = [
-				{"t": "search", "pos": s.pos, "area": 0.0, "r": 45.0, "text": "Zur Rinderherde fahren"},
+				{"t": "search", "pos": _around(s.pos, 150.0), "area": 150.0, "real": s.pos, "of": "herd", "r": 60.0, "text": "Rinderherde im markierten Gebiet suchen"},
 				{"t": "herd", "ent": "herd", "pos": wa.pos, "r": float(wa.r) + 24.0, "text": "Herde langsam zur Wasserstelle treiben"},
 			]
 			q.reward = _pay(_km(a.pos, s.pos), 95)
@@ -692,7 +698,7 @@ func _patrol(a: Dictionary, v: int) -> Quest:
 			q.entities = [{"id": "camp", "kind": "camp", "pos": p, "yaw": 0.0, "seed": sd, "label": "Lager"}]
 			q.steps = [
 				pick,
-				{"t": "search", "pos": p + Vector3(rng.randf_range(-80, 80), 0, rng.randf_range(-80, 80)), "area": 140.0, "real": p, "r": 110.0, "text": "Lager im markierten Gebiet suchen, auf Rauch achten"},
+				{"t": "search", "pos": _around(p, 230.0), "area": 230.0, "real": p, "r": 100.0, "text": "Lager im markierten Gebiet suchen, auf Rauch achten"},
 				{"t": "calm", "ent": "camp", "r": 20.0, "kmh": 14.0, "near": 80.0, "grace": 3.0, "word": "Lärm", "fail": "Sie haben euch gehört und das Lager verlegt!", "text": "Leise anfahren (unter 14 km/h) und beim Lager anhalten"},
 				{"t": "act", "ent": "camp", "r": 24.0, "dur": 5.0, "crew": true, "prompt": "Wildhüter losschicken", "text": "Die Wildhüter nehmen die Jäger fest", "do": [["arrest", "camp"], ["say", "Die Jäger geben auf!"]]},
 				collect.call("camp"),

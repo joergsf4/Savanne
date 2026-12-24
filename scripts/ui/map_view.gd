@@ -44,6 +44,18 @@ func _draw() -> void:
 			else:
 				for i in range(0, pts.size() - 3, 6):
 					draw_line(pts[i], pts[i + 3], Color(0.40, 0.22, 0.10), 2.0, true)
+	var q := Game.quests
+	# Suchgebiete unter den Ortsnamen; die genaue Stelle muss man selbst finden
+	for run: Quest in (q.running if q != null else ([] as Array[Quest])):
+		if q.area_of(run) <= 0.0:
+			continue
+		var g := q.goal_pos(run)
+		var gc: Vector2 = m.call(g.x, g.z)
+		var ar := q.area_of(run) / WorldGen.SIZE_M * s
+		var lead := run == q.active
+		draw_circle(gc, ar, Color(1, 0.7, 0.2, 0.40 if lead else 0.25), true, -1.0, true)
+		for i in 12:
+			draw_arc(gc, ar, TAU * i / 12.0, TAU * (i + 0.6) / 12.0, 6, Color(0.85, 0.15, 0.05, 1.0 if lead else 0.6), 3.0 if lead else 2.0, true)
 	var taken: Array[Rect2] = []
 	for p in world.places:
 		var c: Vector2 = m.call(p.pos.x, p.pos.z)
@@ -68,16 +80,14 @@ func _draw() -> void:
 		taken.append(Rect2(at - Vector2(0, fs * 0.8), Vector2(tw, fs)))
 		draw_string_outline(f, at, p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, UiKit.PAPER)
 		draw_string(f, at, p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiKit.INK)
-	var q := Game.quests
 	for run: Quest in (q.running if q != null else ([] as Array[Quest])):
-		var t := q.target_pos(run)
+		var t := q.goal_pos(run)
 		if t != Vector3.INF:
 			var c: Vector2 = m.call(t.x, t.z)
-			var area := float(run.step().get("area", 0.0))
-			if area > 0.0:
-				draw_circle(c, area / WorldGen.SIZE_M * s, Color(1, 0.7, 0.2, 0.35))
-			var pulse := 12.0 + 3.0 * sin(Time.get_ticks_msec() * 0.005)
+			if q.area_of(run) > 0.0:
+				continue
 			var main_goal := run == q.active
+			var pulse := 12.0 + 3.0 * sin(Time.get_ticks_msec() * 0.005)
 			draw_arc(c, pulse if main_goal else 11.0, 0, TAU, 24, Color(0.85, 0.15, 0.05, 1.0 if main_goal else 0.6), 3.0 if main_goal else 2.0, true)
 	if Game.truck != null:
 		var tp := Game.truck.global_position

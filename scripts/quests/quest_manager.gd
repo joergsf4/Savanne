@@ -191,7 +191,7 @@ func _refocus() -> void:
 	var best: Quest = null
 	var bd := INF
 	for q in running:
-		var d := WorldGen.flat_dist(target_pos(q), Game.truck.global_position) - (1e6 if q.time_left > 0.0 else 0.0)
+		var d := goal_dist(q) - (1e6 if q.time_left > 0.0 else 0.0)
 		if d < bd:
 			bd = d
 			best = q
@@ -421,6 +421,43 @@ func target_pos(q: Quest = null) -> Vector3:
 	if s.t == "herd":
 		return s.pos
 	return ent_pos(s.ent, q) if s.has("ent") else s.pos
+
+
+## Suchgebiet des laufenden Schritts: Radius um step().pos, 0 = der Ort ist bekannt
+func area_of(q: Quest) -> float:
+	var s := q.step()
+	return 0.0 if s.get("found", false) else float(s.get("area", 0.0))
+
+
+## Was der Spieler vom Ziel weiß: der Ort oder die Mitte des Suchgebiets
+func goal_pos(q: Quest) -> Vector3:
+	return q.step().pos if area_of(q) > 0.0 else target_pos(q)
+
+
+## Entfernung bis zum Ziel oder bis zum Rand des Suchgebiets, 0 = mittendrin
+func goal_dist(q: Quest) -> float:
+	return maxf(WorldGen.flat_dist(goal_pos(q), Game.truck.global_position) - area_of(q), 0.0)
+
+
+func inside(q: Quest) -> bool:
+	return area_of(q) > 0.0 and goal_dist(q) <= 0.0
+
+
+func step_text(q: Quest) -> String:
+	var s := q.step()
+	return str(s.look if area_of(q) > 0.0 and s.has("look") else s.get("text", ""))
+
+
+## Wer lange vergeblich im Gebiet sucht, bekommt ein kleineres
+func _seek(q: Quest, s: Dictionary, real: Vector3, dt: float) -> void:
+	if float(s.area) < 110.0 or not inside(q):
+		return
+	s["seek"] = float(s.get("seek", 0.0)) + dt
+	if float(s.seek) > 90.0:
+		s["seek"] = 0.0
+		s["pos"] = real.lerp(s.pos, 0.5)
+		s["area"] = float(s.area) * 0.5
+		Game.toast("Neuer Hinweis: Das Suchgebiet ist kleiner geworden")
 
 
 ## Einladen und Abgeben im Hof eines Ortes: großzügiger Umkreis, auch für alte Spielstände
@@ -656,7 +693,9 @@ func _step(q: Quest, dt: float) -> void:
 			elif _speaker == q and Input.is_action_just_pressed("interact"):
 				_advance(q)
 		"search":
-			if WorldGen.flat_dist(t.global_position, s.get("real", s.pos)) < float(s.r):
+			var real: Vector3 = ent_pos(s.of, q) if s.has("of") else s.get("real", s.pos)
+			_seek(q, s, real, dt)
+			if WorldGen.flat_dist(t.global_position, real) < float(s.r):
 				_advance(q)
 				if float(s.area) > 0.0:
 					Game.toast("Gefunden! Jetzt ganz langsam" if q != null and q.step().get("t", "") == "calm" else "Gefunden!")
@@ -784,6 +823,14 @@ func _shoot(q: Quest, s: Dictionary, dt: float) -> void:
 	var v := t.speed_kmh()
 	# Ein stehendes Auto gehört nach kurzer Zeit zur Landschaft
 	h.calm = move_toward(h.calm, 0.5 if v < 2.0 else 1.0, dt * 0.25)
+	if area_of(q) > 0.0:
+		_seek(q, s, h.center(), dt)
+		if d >= float(s.see):
+			q.hold = 0.0
+			q.upset = 0.0
+			return
+		s["found"] = true
+		Game.toast("Da sind sie! Jetzt leise")
 	if d > 160.0:
 		q.hold = 0.0
 		q.upset = 0.0
@@ -825,6 +872,12 @@ func _calm(q: Quest, s: Dictionary, d: float, dt: float) -> void:
 	var v := Game.truck.speed_kmh()
 	var top := float(s.get("kmh", 10.0))
 	var near := float(s.get("near", 50.0))
+	if area_of(q) > 0.0:
+		_seek(q, s, target_pos(q), dt)
+		if d >= near + 15.0:
+			return
+		s["found"] = true
+		Game.toast("Da ist es wieder! Jetzt leise")
 	if d < near and v > top and q.grace < float(s.get("grace", 2.0)):
 		q.grace += dt        # erst einmal bremsen dürfen
 	elif d < near and v > top:
@@ -844,6 +897,13 @@ func _calm(q: Quest, s: Dictionary, d: float, dt: float) -> void:
 			if world.reachable(p) and world.surface_at(p.x, p.z) != WorldGen.Surf.WATER:
 				if n is Camp:
 					(n as Camp).place(world.ground(p.x, p.z))
+					# Wohin, weiß niemand: neu suchen
+					var a := randf() * TAU
+					s["pos"] = p + Vector3(cos(a), 0, sin(a)) * randf_range(50.0, 110.0)
+					s["area"] = 160.0
+					s["found"] = false
+					s["seek"] = 0.0
+					s["look"] = "Das verlegte Lager im markierten Gebiet suchen, auf Rauch achten"
 				else:
 					n.global_position = world.ground(p.x, p.z) - Vector3(0, 0.25, 0)
 				break

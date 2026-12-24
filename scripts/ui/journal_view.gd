@@ -158,11 +158,12 @@ func _show(e: Dictionary) -> void:
 func _live(q: Quest, running: bool) -> void:
 	_page.add_child(UiKit.label("Aufgaben", 20))
 	for i in q.steps.size():
-		_task(q.steps[i].text, "done" if running and i < q.idx else ("active" if running and i == q.idx else "open"))
+		_task(Game.quests.step_text(q) if running and i == q.idx else str(q.steps[i].text), "done" if running and i < q.idx else ("active" if running and i == q.idx else "open"))
 	if running:
 		var p := Game.quests.target_pos(q)
 		if p != Vector3.INF:
-			_page.add_child(UiKit.label("Entfernung zum Ziel: %s" % UiKit.dist(WorldGen.flat_dist(p, Game.truck.global_position)), 18))
+			var far := UiKit.dist(Game.quests.goal_dist(q))
+			_page.add_child(UiKit.label("Du bist im Suchgebiet" if Game.quests.inside(q) else ("Entfernung zum Suchgebiet: %s" if Game.quests.area_of(q) > 0.0 else "Entfernung zum Ziel: %s") % far, 18))
 		if q.late:
 			_page.add_child(UiKit.label("Die Zeit ist abgelaufen, Hilfe wird aber noch gebraucht.", 18, STATES.aborted[1]))
 		elif q.time_left >= 0.0:
