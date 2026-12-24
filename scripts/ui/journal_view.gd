@@ -188,6 +188,10 @@ func _live(q: Quest, running: bool) -> void:
 		return
 	var out := Game.quests.clashes(q)
 	var text := "Auftrag annehmen"
+	var no := Garage.cant(Game.truck.kind, q)
+	if no != "":
+		_page.add_child(UiKit.label(no + ".", 18, STATES.aborted[1]))
+		return
 	if not out.is_empty():
 		_page.add_child(UiKit.label(Game.quests.why_not(q) + ".", 18, STATES.aborted[1]))
 		text = "Stattdessen annehmen und abbrechen: %s (Ansehen -%d)" % [", ".join(out.map(func(o: Quest) -> String: return o.title)), out.size() * 2]

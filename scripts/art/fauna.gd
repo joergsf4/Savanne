@@ -609,13 +609,14 @@ static func _head_spec(kind: String, col: Color) -> Dictionary:
 				"nose": [Vector3(.022, -.002, -.55), Vector3(.72, .20, -.62), .023, .012, .8], "mouth": [Vector3(0, -.050, -.40), Vector3(0, -.058, -.48), Vector3(0, -.060, -.57)],
 				"bumps": [[Vector3(.09, .070, -.14), .04, .012], [Vector3(.08, -.03, -.08), .07, .008]]}
 		"lion", "lioness":
-			return {"pitch": -.10,
-				"r": [[.06, .02, .085, .11, .075, .10, .08], [-.03, .03, .108, .13, .092, .130, .100], [-.115, .020, .104, .120, .082, .130, .102], [-.175, -.005, .084, .095, .056, .104, .090], [-.225, -.028, .064, .058, .042, .080, .076],
-					[-.290, -.042, .056, .046, .038, .072, .068], [-.328, -.050, .040, .038, .028, .054, .050]],
-				"jaw": [[-.12, -.092, .030, .058, .056, .082, .060], [-.20, -.090, .026, .052, .046, .068, .052], [-.270, -.083, .022, .050, .038, .056, .046], [-.318, -.081, .018, .042, .028, .042, .036]],
-				"eye": {"p": Vector3(.046, .036, -.12), "d": Vector3(.50, .20, -.84), "r": .0215, "iris": Color(.93, .66, .18), "white": Color(.40, .24, .08), "pup": [.34, .34], "lid": Color(.72, .52, .29), "rim": Color(.10, .06, .05), "tilt": -.28, "long": 1.22, "deep": .16}, "lid": .36,
-				"mouth": [Vector3(0, -.070, -.190), Vector3(0, -.074, -.24), Vector3(0, -.072, -.30)],
-				"bumps": [[Vector3(.045, -.060, -.285), .036, .012], [Vector3(.050, .072, -.150), .034, .012], [Vector3(.11, -.03, -.12), .06, .008], [Vector3(.0, .085, -.10), .045, -.006]]}
+			# Katze, nicht Hund: kurzer, breiter Schädel, eckige Schnauze, kräftiges Kinn
+			return {"pitch": -.14,
+				"r": [[.07, .02, .095, .12, .085, .120, .09], [-.02, .026, .114, .14, .108, .152, .122], [-.10, .016, .106, .135, .098, .154, .128], [-.155, -.004, .088, .110, .072, .122, .112], [-.195, -.020, .074, .080, .058, .098, .102],
+					[-.245, -.032, .064, .068, .054, .092, .096], [-.280, -.040, .046, .056, .042, .072, .076]],
+				"jaw": [[-.10, -.100, .030, .064, .070, .104, .080], [-.17, -.100, .026, .064, .062, .092, .074], [-.228, -.096, .022, .066, .052, .080, .068], [-.268, -.094, .018, .056, .040, .062, .054]],
+				"eye": {"p": Vector3(.062, .034, -.11), "d": Vector3(.36, .16, -.92), "r": .0215, "iris": Color(.93, .66, .18), "white": Color(.40, .24, .08), "pup": [.36, .36], "lid": Color(.72, .52, .29), "rim": Color(.10, .06, .05), "tilt": -.50, "long": 1.30, "deep": .16}, "lid": .24,
+				"mouth": [Vector3(0, -.082, -.150), Vector3(0, -.087, -.20), Vector3(0, -.082, -.255)],
+				"bumps": [[Vector3(.052, -.058, -.240), .040, .014], [Vector3(.066, .066, -.140), .036, .014], [Vector3(.13, -.045, -.10), .07, .012], [Vector3(.0, .090, -.09), .045, -.006]]}
 		"rhino":
 			return {"pitch": -.55,
 				"r": [[.08, .03, .20, .22, .13, .18, .15], [-.06, .04, .22, .24, .15, .22, .16], [-.24, .01, .15, .20, .125, .20, .14], [-.45, -.02, .115, .14, .095, .155, .11], [-.62, -.03, .140, .10, .110, .165, .125],
@@ -700,10 +701,10 @@ static func _face(kind: String, col: Color, belly: Color, end: float) -> Callabl
 				return Color(.40, .32, .28) if z == 3 and p.z > -.24 else Color(.25, .21, .20)
 		"lion", "lioness":
 			return func(p: Vector3, z: int, _i: int) -> Color:
-				if z >= 4 or (z == 3 and p.z < -.16) or p.z < -.33:
-					return Color(.95, .90, .80)
-				if z == 2 and p.z < -.22:
-					return Color(.93, .80, .60)
+				if z >= 4 or (z == 3 and p.z < -.17) or p.z < -.279:
+					return Color(.95, .88, .74)
+				if z == 2 and p.z < -.20:
+					return Color(.92, .77, .54)
 				return col.darkened(.09) if z == 0 else (col.lightened(.06) if z == 3 else col)
 		"rhino":
 			return func(p: Vector3, z: int, _i: int) -> Color:
@@ -840,18 +841,18 @@ static func _quad(kind: String) -> Dictionary:
 			sub = 3
 		"lion", "lioness":
 			col = Color(0.84, 0.63, 0.36)
-			belly = CREAM
+			belly = Color(.93, .81, .61)
 			inner = Color(0.90, 0.72, 0.56)
 			ear_tip = Color(.30, .19, .12)
 			tr = [[.68, .82, .10, .10, .045, .07, .05], [.58, .82, .17, .18, .115, .165, .12], [.25, .80, .195, .19, .135, .190, .14], [-.10, .79, .20, .225, .135, .215, .16], [-.42, .84, .24, .26, .115, .205, .155], [-.60, .90, .18, .20, .075, .14, .11], [-.68, .92, .11, .13, .05, .09, .07]]
 			np = Vector3(0, .94, -.50)
-			nk = [[-.46, .92, .135, .20], [-.66, 1.02, .118, .155], [-.78, 1.08, .10, .125]]
-			hp = Vector3(0, 1.09, -.78)
-			ear_at = [Vector3(.082, .115, -.045), Vector3(.135, .205, -.030), .115, .55, 1.0]
-			fl = [.13, -.42, .78, .40, .100, .060, .050]
-			bl = [.13, .46, .78, .38, .15, .062, .046]
+			nk = [[-.46, .92, .135, .20], [-.66, 1.00, .138, .170], [-.78, 1.05, .118, .140]]
+			hp = Vector3(0, 1.06, -.78)
+			ear_at = [Vector3(.108, .078, -.020), Vector3(.176, .150, -.002), .104, .60, 1.0]
+			fl = [.135, -.42, .78, .40, .118, .074, .062]
+			bl = [.135, .46, .78, .38, .168, .074, .056]
 			foot = "paw"
-			fr = .068
+			fr = .084
 			fc = col.lightened(0.12)
 			tail = [Vector3(0, .90, .66), .80, .024]
 			tuft = Color(0.33, 0.18, 0.10)
@@ -1022,7 +1023,7 @@ static func _quad(kind: String) -> Dictionary:
 	var face := _face(kind, col, belly, hd[-1][0])
 	var jz: float = hs.jaw[0][0]
 	form(h, hd, 3 if zebra else 2, func(p: Vector3, z: int, i: int) -> Color:
-		return MOUTH if z == 5 and p.z < jz - .02 and kind != "hippo" else face.call(p, z, i), hs.bumps)
+		return MOUTH if z == 5 and p.z < jz - .02 and kind != "hippo" and not (kind in ["lion", "lioness"] and p.z < -.225) else face.call(p, z, i), hs.bumps)
 	var hf := fine(parts, "Head")
 	# Unterkiefer: hängt hinten am Backenknochen, oben Zunge und Gaumen
 	var jp := Vector3(0, float(hs.jaw[0][1]) + float(hs.jaw[0][2]), jz)
@@ -1368,40 +1369,43 @@ static func _elephant(kind: String, parts: Array, h: MeshKit, hf: MeshKit, col: 
 ## Löwin und Löwe: Nasenspiegel, Tasthaarpolster, Reißzähne, volle Mähne in Lagen
 static func _cat(kind: String, h: MeshKit, hf: MeshKit, n: MeshKit, b: MeshKit, j: MeshKit, col: Color) -> void:
 	var nose := Color(.70, .43, .36)
+	var fit := func(v: Vector3) -> Vector3: return Vector3(v.x * 1.32, v.y * 1.08 + .010, v.z + .048)
 	# Nasenspiegel: breites Dreieck vorn auf der Schnauze, darunter die Lippenfalte
-	var core := Vector3(0, -.03, -.28)
+	var core := Vector3(0, -.03, -.22)
 	for sx: float in [-1.0, 1.0]:
-		var a := Vector3(sx * .028, -.016, -.344)
-		var c := Vector3(sx * .009, -.050, -.355)
-		var m := Vector3(0, -.022, -.357)
-		var e := Vector3(0, -.052, -.358)
-		h.quad(Vector3(0, -.013, -.348), a, c, e, nose, core)
-		h.tri(Vector3(0, -.013, -.348), a, m, nose.lightened(.05), core)
-		h.quad(Vector3(0, -.007, -.315), Vector3(sx * .026, -.011, -.315), a, Vector3(0, -.013, -.348), nose.lightened(.14), core)
-		h.quad(a, Vector3(sx * .036, -.024, -.322), Vector3(sx * .018, -.054, -.334), c, nose.darkened(.12), core)
-	patch(hf, h, Vector3(.0165, -.031, -.28), Vector3(.10, .10, -1), .0095, .0045, -.55, PIT, 7, .003)
-	stroke(hf, h, [Vector3(0, -.050, -.25), Vector3(0, -.066, -.25), Vector3(0, -.082, -.25)], Vector3(0, .0, -1), .0065, PIT, false)
+		var a := (fit.call(Vector3(sx * .028, -.016, -.344)) as Vector3)
+		var c := (fit.call(Vector3(sx * .009, -.050, -.355)) as Vector3)
+		var m := (fit.call(Vector3(0, -.022, -.357)) as Vector3)
+		var e := (fit.call(Vector3(0, -.052, -.358)) as Vector3)
+		h.quad((fit.call(Vector3(0, -.013, -.348)) as Vector3), a, c, e, nose, core)
+		h.tri((fit.call(Vector3(0, -.013, -.348)) as Vector3), a, m, nose.lightened(.05), core)
+		h.quad((fit.call(Vector3(0, -.007, -.315)) as Vector3), (fit.call(Vector3(sx * .026, -.011, -.315)) as Vector3), a, (fit.call(Vector3(0, -.013, -.348)) as Vector3), nose.lightened(.14), core)
+		h.quad(a, (fit.call(Vector3(sx * .036, -.024, -.322)) as Vector3), (fit.call(Vector3(sx * .018, -.054, -.334)) as Vector3), c, nose.darkened(.12), core)
+	patch(hf, h, Vector3(.022, -.024, -.22), Vector3(.10, .10, -1), .0115, .0052, -.55, PIT, 7, .003)
+	stroke(hf, h, [Vector3(0, -.046, -.20), Vector3(0, -.064, -.20), Vector3(0, -.086, -.20)], Vector3(0, .0, -1), .0065, PIT, false)
 	for sx: float in [-1.0, 1.0]:
 		# Reißzähne: oben am Kopf, unten am Kiefer
-		h.cyl(Vector3(sx * .036, -.070, -.292), Vector3(sx * .035, -.108, -.295), .0085, .002, Color(.97, .95, .88), 5)
-		j.cyl(Vector3(sx * .026, -.085, -.285), Vector3(sx * .026, -.052, -.290), .0070, .002, Color(.97, .95, .88), 5)
+		h.cyl(Vector3(sx * .046, -.076, -.248), Vector3(sx * .045, -.120, -.251), .0100, .002, Color(.97, .95, .88), 5)
+		j.cyl(Vector3(sx * .034, -.095, -.240), Vector3(sx * .034, -.060, -.246), .0070, .002, Color(.97, .95, .88), 5)
 	# Helle Flecken über und unter den Augen, Punkte der Tasthaare
-	patch(hf, h, Vector3(.062, .008, -.13), Vector3(.60, .05, -.80), .030, .012, .32, col.lightened(.24), 8, .002)
-	patch(hf, h, Vector3(.050, .070, -.11), Vector3(.35, .60, -.72), .020, .009, .2, col.lightened(.20), 7, .002)
+	patch(hf, h, Vector3(.080, .000, -.12), Vector3(.55, .05, -.83), .030, .012, .32, col.lightened(.24), 8, .002)
+	patch(hf, h, Vector3(.066, .072, -.10), Vector3(.35, .60, -.72), .020, .009, .2, col.lightened(.20), 7, .002)
+	# Dunkler Strich vom inneren Augenwinkel zur Nase
+	stroke(hf, h, [Vector3(.042, .020, -.12), Vector3(.040, .002, -.13), Vector3(.044, -.016, -.14)], Vector3(.30, .30, -.90), .0085, Color(.36, .22, .13))
 	for i in 6:
-		patch(hf, h, Vector3(.012, -.044 - .013 * (i / 3), -.268 - .018 * (i % 3) - .006 * (i / 3)), Vector3(1, .05, -.25), .0032, .0032, 0.0, Color(.36, .24, .18), 4, .002)
+		patch(hf, h, Vector3(.012, -.046 - .015 * (i / 3), -.222 - .018 * (i % 3) - .006 * (i / 3)), Vector3(1, .05, -.25), .0032, .0032, 0.0, Color(.36, .24, .18), 4, .002)
 	if kind != "lion":
 		return
 	var m := Color(0.50, 0.28, 0.13)
 	# Grundkörper der Mähne: Kragen am Kopf, Schal um Hals, Nacken und Brust
-	h.blob(Vector3(0, .005, .010), Vector3(.200, .215, .105), m.darkened(.10), 12, 6, 0.0)
-	h.blob(Vector3(0, .000, -.045), Vector3(.158, .158, .062), m, 12, 6, 0.0)
+	h.blob(Vector3(0, .000, .045), Vector3(.225, .250, .100), m.darkened(.10), 12, 6, 0.0)
+	h.blob(Vector3(0, -.012, -.010), Vector3(.176, .150, .060), m, 12, 6, 0.0)
 	n.blob(Vector3(0, 1.00, -.64), Vector3(.235, .285, .19), m.darkened(.16), 12, 7, 0.0)
 	n.blob(Vector3(0, .84, -.60), Vector3(.165, .20, .17), m.darkened(.26), 10, 6, 0.0)
 	var shades: Array[Color] = [m.lightened(.24), m.lightened(.10), m, m.darkened(.16), m.darkened(.28)]
 	# Lagen von hinten nach vorn: [am Kopf?, Mitte, Radien, Anzahl, Länge, Breite, Rücklage, Farbe]
 	for q: Array in [[false, Vector3(0, .93, -.53), Vector2(.185, .275), 16, .22, .135, .95, 4], [false, Vector3(0, .97, -.62), Vector2(.225, .290), 18, .21, .135, .70, 3], [false, Vector3(0, 1.02, -.71), Vector2(.220, .255), 17, .19, .130, .55, 2],
-			[true, Vector3(0, .002, -.005), Vector2(.195, .205), 18, .155, .115, .42, 1], [true, Vector3(0, .000, -.070), Vector2(.155, .150), 16, .115, .095, .28, 0]]:
+			[true, Vector3(0, .002, -.005), Vector2(.215, .220), 18, .155, .122, .42, 1], [true, Vector3(0, .000, -.058), Vector2(.160, .128), 18, .130, .105, .10, 0]]:
 		var k: MeshKit = h if q[0] else n
 		var cnt: int = q[3]
 		var rr: Vector2 = q[2]

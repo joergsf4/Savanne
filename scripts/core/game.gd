@@ -3,6 +3,7 @@ extends Node
 
 signal toasted(text: String)
 signal sound(name: String)
+signal car_changed
 signal sound_at(name: String, pos: Vector3, vol: float, reach: float)
 
 const SAVE_PATH := "user://spielstand.dat"
@@ -10,10 +11,10 @@ const SET_PATH := "user://einstellungen.dat"
 
 const UPGRADES := {
 	"tires": {"name": "Geländereifen", "text": "12 % mehr Grip auf jedem Untergrund", "cost": 450, "rep": 20},
-	"tank": {"name": "Großer Tank", "text": "95 statt 60 Liter", "cost": 350, "rep": 10},
+	"tank": {"name": "Großer Tank", "text": "Über die Hälfte mehr Diesel, im Geländewagen 95 statt 60 Liter", "cost": 350, "rep": 10},
 	"suspension": {"name": "Verstärktes Fahrwerk", "text": "Straffere Federn, nur halb so viel Schaden", "cost": 600, "rep": 35},
-	"winch": {"name": "Starke Winde", "text": "4,2 statt 2,7 Tonnen Zugkraft, zieht schwere Lasten schneller", "cost": 500, "rep": 25},
-	"rack": {"name": "Dachträger", "text": "Mehr Ladung, 25 % mehr Lohn für Lieferungen", "cost": 400, "rep": 15},
+	"winch": {"name": "Starke Winde", "text": "4,2 statt 2,7 Tonnen Zugkraft, der Bergetruck zieht 7,6 statt 6,1", "cost": 500, "rep": 25},
+	"rack": {"name": "Dachträger", "text": "25 % mehr Lohn für Lieferungen mit Geländewagen und Kleinbus", "cost": 400, "rep": 15},
 }
 
 var truck: Truck
@@ -34,6 +35,7 @@ var seed_value := 1
 var money := 150
 var rep := 0
 var upgrades: Array[String] = []
+var cars: Dictionary = {"gelaende": {}}   ## eigene Fahrzeuge: Art -> {fuel, condition, odo, mode}, leer = wie neu
 var clock := 7.2
 var day := 1
 var done_count := 0
@@ -147,11 +149,50 @@ func new_game(s: int) -> void:
 	money = 150
 	rep = 0
 	upgrades = []
+	cars = {"gelaende": {}}
 	clock = 7.2
 	day = 1
 	done_count = 0
 	visited = []
 	journal = []
+
+
+## Tank, Zustand und Kilometer des gefahrenen Fahrzeugs merken
+func park() -> void:
+	cars[truck.kind] = {"fuel": truck.fuel, "condition": truck.condition, "odo": truck.odometer, "mode": int(truck.dt_train.mode)}
+
+
+## Werte eines eigenen Fahrzeugs in den Wagen übernehmen; ein neues ist vollgetankt und heil
+func unpark(kind: String) -> void:
+	var c: Dictionary = cars.get(kind, {})
+	truck.fuel = minf(float(c.get("fuel", truck.tank_size())), truck.tank_size())
+	truck.condition = float(c.get("condition", 100.0))
+	truck.odometer = float(c.get("odo", 0.0))
+	var m := int(c.get("mode", truck.spec.mode))
+	truck.dt_train.mode = (m if m in (truck.spec.modes as Array) else int(truck.spec.mode)) as Drivetrain.Mode
+
+
+## Umsteigen, kostenlos und an Ort und Stelle
+func switch_car(kind: String) -> bool:
+	if not cars.has(kind) or kind == truck.kind or quests != null and quests.why_stay(kind) != "":
+		return false
+	var old := truck.kind
+	park()
+	truck.become(kind)
+	unpark(kind)
+	if quests != null:
+		quests.refit(old, kind)
+	car_changed.emit()
+	return true
+
+
+func buy_car(kind: String) -> bool:
+	var s := Garage.spec(kind)
+	if cars.has(kind) or money < int(s.cost) or rep < int(s.rep):
+		return false
+	money -= int(s.cost)
+	cars[kind] = {}
+	return true
 
 
 func apply_settings() -> void:
@@ -184,11 +225,12 @@ func save_game(path := "") -> bool:
 	if demo or truck == null or not is_instance_valid(truck):
 		return false
 	var f := truck.global_basis.z
+	park()
 	var d := {
 		"v": 1, "seed": seed_value, "money": money, "rep": rep, "upgrades": upgrades, "clock": clock, "day": day,
 		"done": done_count, "visited": visited, "journal": journal, "pos": truck.global_position, "yaw": atan2(f.x, f.z),
 		"fuel": truck.fuel, "condition": truck.condition, "mode": truck.dt_train.mode, "odo": truck.odometer,
-		"quest": quests.to_dict(),
+		"quest": quests.to_dict(), "car": truck.kind, "cars": cars,
 	}
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -215,6 +257,14 @@ func read_save(path := "") -> Dictionary:
 	done_count = d.done
 	visited.assign(d.visited)
 	journal.assign(d.get("journal", []))
+	# Spielstände von früher kennen nur den Geländewagen
+	cars = {"gelaende": {}}
+	var own: Dictionary = d.get("cars", {})
+	for k: String in Garage.ORDER:
+		if own.has(k):
+			cars[k] = own[k]
+	if not cars.has(d.get("car", "gelaende")):
+		d["car"] = "gelaende"
 	return d
 
 

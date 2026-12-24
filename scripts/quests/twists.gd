@@ -20,6 +20,8 @@ static func plan(q: Quest, force := "") -> void:
 	if force == "" and rng.randf() > 0.36:
 		return
 	var can: Array[String] = ["log", "help", "cattle"]
+	if not Game.truck.has_winch():
+		can.erase("log")
 	if q.kind in ["delivery", "passenger"]:
 		can.append("change")
 	q.twist = {"k": force if force != "" else can[rng.randi() % can.size()], "state": 0, "t": 0.0}

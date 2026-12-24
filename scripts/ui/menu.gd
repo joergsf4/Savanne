@@ -188,7 +188,22 @@ func _technique() -> void:
 			g.add_child(l)
 		_v.add_child(g)
 	_v.add_child(UiKit.label("Üben kannst du das in der Fahrschule an der Werkstatt.", 17))
+	_v.add_child(UiKit.button("Fahrzeuge", _cars))
 	_v.add_child(UiKit.button("Zurück", _main))
+	UiKit.focus_first(_v)
+
+
+func _cars() -> void:
+	_clear()
+	_v.add_child(UiKit.label("Fahrzeuge", 30, UiKit.ACCENT))
+	_v.add_child(UiKit.label("Zu kaufen in der Werkstatt. Wechseln kannst du in jedem Ort, solange nichts an Bord ist.", 17))
+	for k in Garage.ORDER:
+		var s := Garage.spec(k)
+		_v.add_child(UiKit.label("%s%s" % [s.name, "" if int(s.cost) == 0 else ", %d Münzen, ab Ansehen %d" % [s.cost, s.rep]], 19, UiKit.ACCENT))
+		var l := UiKit.label("Stark: %s. Schwach: %s.\n%s%s" % [s.good, s.bad, CarPage.facts(k), ". " + CarPage.plus(k) if CarPage.plus(k) != "" else ""], 16)
+		l.custom_minimum_size.x = 900.0
+		_v.add_child(l)
+	_v.add_child(UiKit.button("Zurück", _technique))
 	UiKit.focus_first(_v)
 
 

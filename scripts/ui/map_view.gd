@@ -117,5 +117,7 @@ func _draw() -> void:
 		var b := a.orthogonal()
 		draw_colored_polygon(PackedVector2Array([c + a * 15, c - a * 9 + b * 9, c - a * 9 - b * 9]), Color.WHITE)
 		draw_colored_polygon(PackedVector2Array([c + a * 11, c - a * 7 + b * 6, c - a * 7 - b * 6]), Color(0.75, 0.12, 0.06))
+		draw_circle(c + Vector2(0, -32), 19.0, UiKit.PAPER, true, -1.0, true)
+		UiKit.draw_car(self, c + Vector2(0, -29), 27.0, Game.truck.kind, UiKit.INK)
 	var hint := "Gestrichelt: Fahrspur   Wellen: Morast   Punkte: Tiefsand   Dreieck: Steilhang   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")])
 	draw_string(f, Vector2(20, o.y + s + 34), hint, HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, UiKit.fit(hint, UiKit.fs(16), size.x - 40), UiKit.PAPER)

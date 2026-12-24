@@ -64,7 +64,7 @@ func offers_for(place: Dictionary) -> Array[Quest]:
 	var on := running.map(func(q: Quest) -> String: return q.kind + q.title)
 	var gone := _taken(place.id, salt)
 	factory.tier = Stars.tier()
-	var key := [Game.day, salt, n, factory.tier, pr, night, on, gone.duplicate()]
+	var key := [Game.day, salt, n, factory.tier, pr, night, on, gone.duplicate(), Game.truck.kind if Game.truck != null else ""]
 	var c: Array = _cache.get(place.id, [])
 	if not c.is_empty() and c[0] == key:
 		return c[1]
@@ -121,7 +121,7 @@ func _mate(out: Array[Quest], place: Dictionary) -> void:
 			factory.dest = goal
 			var m := factory.make(k[1], place, k[2])
 			factory.dest = {}
-			if m != null and goal_of(m).get("id", -1) == goal.id and not running.any(func(x: Quest) -> bool: return x.title == m.title):
+			if m != null and goal_of(m).get("id", -1) == goal.id and why_not(m) == "" and not running.any(func(x: Quest) -> bool: return x.title == m.title):
 				m.extra = "mate"
 				out.push_front(m)
 				return
@@ -135,12 +135,24 @@ func goal_of(q: Quest) -> Dictionary:
 	return world.nearest_place(s.pos)
 
 
-## Belegte Plätze im Auto: Platz -> Auftrag
+## Volle Plätze im Fahrzeug: Platz -> Auftrag, null wenn es ihn gar nicht gibt.
+## Pickup und Kleinbus nehmen zwei gleiche Aufträge mit, das Motorrad einen Fahrgast oder eine Ladung.
 func used() -> Dictionary:
 	var d := {}
+	var s := Game.truck.spec
+	var n := {"seat": 0, "bed": 0}
 	for q in running:
-		for k in q.slots():
-			d[k] = q
+		var l := q.slots()
+		for k in l:
+			if n.has(k):
+				n[k] += 1
+			if not n.has(k) or l.size() == 4 or n[k] >= int(s.rides if k == "seat" else s.loads):
+				d[k] = q
+			if s.share and n.has(k):
+				d["seat"] = q
+				d["bed"] = q
+	if (s.hitch as Vector3) == Vector3.INF and not d.has("hitch"):
+		d["hitch"] = null
 	return d
 
 
@@ -148,8 +160,21 @@ func used() -> Dictionary:
 func clashes(q: Quest) -> Array[Quest]:
 	var out: Array[Quest] = []
 	var want := q.slots()
+	var on: Array[String] = ["seat", "bed"]
+	var keep: Array[Quest] = [q]
 	for o in running:
-		if o.slots().any(func(k: String) -> bool: return k in want) or want.size() == 4:
+		var has := o.slots()
+		if has.size() == 4 or want.size() == 4 or has.any(func(k: String) -> bool: return k in want and not k in on):
+			out.append(o)
+		else:
+			keep.append(o)
+	# Plätze und Gewicht: von hinten räumen, bis es passt
+	for i in range(keep.size() - 1, 0, -1):
+		if Garage.room(Game.truck.kind, keep):
+			break
+		var o := keep[i]
+		if o.slots().any(func(k: String) -> bool: return k in on) and want.any(func(k: String) -> bool: return k in on):
+			keep.remove_at(i)
 			out.append(o)
 	if out.is_empty() and running.size() >= MAX_RUN:
 		out.append(active)
@@ -158,6 +183,9 @@ func clashes(q: Quest) -> Array[Quest]:
 
 ## Warum der Auftrag gerade nicht dazupasst, "" wenn er passt
 func why_not(q: Quest) -> String:
+	var no := Garage.cant(Game.truck.kind, q)
+	if no != "":
+		return no
 	if clashes(q).is_empty():
 		return ""
 	if running.any(func(o: Quest) -> bool: return o.slots().size() == 4):
@@ -166,8 +194,12 @@ func why_not(q: Quest) -> String:
 		return "Dafür muss das Auto leer sein"
 	var full := used()
 	for k in q.slots():
-		if full.has(k):
+		if full.has(k) and full[k] != null:
+			if k in ["seat", "bed"] and bool(Game.truck.spec.share):
+				return "Auf dem Motorrad ist schon alles besetzt"
 			return SLOT_FULL[k]
+	if running.size() < MAX_RUN:
+		return "So viel passt nicht auf einmal hinein"
 	return "Drei Aufträge auf einmal sind genug"
 
 
@@ -269,10 +301,38 @@ func show_wells() -> void:
 			s.set_pump(int(wells.get(id, 0)))
 
 
-## Lohn mit Dachträger und dem Dank von Dörfern mit neuem Brunnen
+## Lohn mit passendem Fahrzeug oder Dachträger (es zählt nur einer) und dem Dank von Dörfern mit neuem Brunnen
 func pay_of(q: Quest) -> int:
-	var k := 1.25 if q.kind == "delivery" and Game.has_upgrade("rack") else 1.0
-	return int(q.reward * (k + (0.1 if has_well(q.place) else 0.0)))
+	return int(q.reward * pay_factor(q, Game.truck.kind))
+
+
+func pay_factor(q: Quest, car: String) -> float:
+	var rack := q.kind == "delivery" and Game.has_upgrade("rack") and bool(Garage.spec(car).roof)
+	return (Garage.BONUS if rack or Garage.fits_best(car, q) else 1.0) + (0.1 if has_well(q.place) else 0.0)
+
+
+## Warum gerade nicht in dieses Fahrzeug gewechselt werden kann, "" wenn es geht
+func why_stay(car: String) -> String:
+	if arrest != null or running.any(func(q: Quest) -> bool: return not q.cargo.is_empty()):
+		return "Erst abliefern, was an Bord ist"
+	for q in running:
+		var no := Garage.cant(car, q)
+		if no != "":
+			return "%s. Laufender Auftrag: %s" % [no, q.title]
+	if not Garage.room(car, running):
+		return "Die laufenden Aufträge passen nicht zusammen hinein"
+	return ""
+
+
+## Nach dem Wechsel gelten Zuschlag und Zielzeit des neuen Fahrzeugs
+func refit(old: String, car: String) -> void:
+	for q in running:
+		if q.kind == "school":
+			continue
+		q.reward = int(roundf(q.reward * pay_factor(q, car) / pay_factor(q, old)))
+		if q.bonus.get("k", "") == "time":
+			q.bonus["v"] = ceilf(float(q.bonus.v) * float(Garage.spec(old).pace) / float(Garage.spec(car).pace) / 10.0) * 10.0
+	_apply_cargo()
 
 
 func start(q: Quest) -> void:
@@ -359,11 +419,9 @@ func _apply_cargo() -> void:
 	var mass := 0.0
 	var tow := {}
 	var crew := {}
-	var goods := ""
-	var luggage := ""
-	var sd := -1
-	var role := ""
-	var guests: Array = []
+	var goods: Array = []
+	var luggage: Array = []
+	var people: Array = []
 	for q in running:
 		var c := q.cargo
 		if c.is_empty():
@@ -378,19 +436,20 @@ func _apply_cargo() -> void:
 			continue
 		mass += float(c.mass)
 		if c.get("people", false) and str(c.model) != "antelope":
-			luggage = c.model
-			sd = int(c.get("seed", -1))
-			role = str(c.get("role", ""))
-			guests = c.get("guests", [])
-		else:
-			goods = c.model
+			if str(c.model) != "":
+				luggage.append(c.model)
+			if int(c.get("seed", -1)) >= 0:
+				people.append([int(c.seed), str(c.get("role", ""))])
+			for g: int in c.get("guests", []):
+				people.append([g, ""])
+		elif str(c.model) != "":
+			goods.append(c.model)
 	if tow.is_empty():
 		t.detach_trailer()
 	elif t.trailer == null:
 		t.attach_trailer(tow.trailer, tow.mass)
 	t.set_extra_mass(mass)
-	t.show_cargo(goods if goods != "" else luggage, sd, role)
-	t.show_guests(guests)
+	t.show_load(goods + luggage, people)
 	if not crew.is_empty():
 		t.show_crew(crew.crew)
 		var who: Array = crew.get("caught", [])
@@ -646,7 +705,11 @@ func _radio(dt: float) -> void:
 	_next_radio -= dt
 	if _next_radio <= 0.0:
 		_next_radio = randf_range(200.0, 340.0)
-		radio = factory.radio(Game.truck.global_position)
+		for i in 6:
+			radio = factory.radio(Game.truck.global_position)
+			if radio != null and Garage.cant(Game.truck.kind, radio) == "":
+				break
+			radio = null
 		if radio != null:
 			radio_t = 18.0
 			radio_call.emit(radio)
@@ -876,7 +939,8 @@ func _shoot(q: Quest, s: Dictionary, dt: float) -> void:
 	var d := h.nearest(t.global_position)
 	var v := t.speed_kmh()
 	# Ein stehendes Auto gehört nach kurzer Zeit zur Landschaft
-	h.calm = move_toward(h.calm, 0.5 if v < 2.0 else 1.0, dt * 0.25)
+	var ease := float(t.spec.calm)
+	h.calm = move_toward(h.calm, (0.5 if v < 2.0 else 1.0) * ease, dt * 0.25)
 	if area_of(q) > 0.0:
 		_seek(q, s, h.center(), dt)
 		if d >= float(s.see):

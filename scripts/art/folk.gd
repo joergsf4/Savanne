@@ -742,3 +742,80 @@ static func bust(sd: int, role := "") -> MeshInstance3D:
 			k.v.append(t * v[i])
 			k.n.append((t.basis * nn[i]).normalized())
 	return k.instance()
+
+
+## Sitzt rittlings auf dem Motorrad: Hüfte, Vorlage, Griffpunkte der Hände und Rasten der Füße, mit Helm
+static func ride(sd: int, role: String, hip: Vector3, lean: float, hands: Array, feet: Array, helmet: Color) -> MeshInstance3D:
+	var sp := spec(sd, role)
+	var s := 0.84 if not sp.kid else 0.70
+	var k := MeshKit.new()
+	k.jitter = 0.0
+	var root := Transform3D(Basis.from_scale(Vector3.ONE * s), hip - Vector3(0, HIP * s, 0))
+	var glob := {"": root}
+	# Reihenfolge der Teile: Eltern stehen immer vor den Kindern
+	for p: Dictionary in sp.parts:
+		var n: String = p.n
+		var t: Transform3D = glob[p.p] * Transform3D(Basis.IDENTITY, p.at)
+		if n == "Body":
+			t = Transform3D(Basis(Vector3.RIGHT, -lean) * root.basis, hip + (t.origin - hip).rotated(Vector3.RIGHT, -lean))
+		elif n == "Head":
+			# Der Blick bleibt geradeaus
+			t.basis = Basis(Vector3.RIGHT, -lean * 0.25) * Basis.from_scale(Vector3.ONE * s * 1.04)
+		elif n.begins_with("Arm") or n.begins_with("Leg"):
+			var arm := n.begins_with("Arm")
+			var i := n.right(1).to_int()
+			var goal: Vector3 = (hands if arm else feet)[i]
+			var side := -1.0 if t.origin.x < 0.0 else 1.0
+			if side < 0.0 and goal.x > 0.0 or side > 0.0 and goal.x < 0.0:
+				goal.x = -goal.x
+			var a := (UPPER if arm else THIGH) * s
+			var b := (FORE if arm else SHIN) * s
+			if not arm:
+				goal.y += (HIP - THIGH - SHIN) * s
+			var d := goal - t.origin
+			var l := clampf(d.length(), absf(a - b) + 0.02, (a + b) * 0.995)
+			d = d.normalized()
+			var pole := (Vector3(side * 0.8, -0.6, 0.5) if arm else Vector3(side * 0.35, 0.8, -1.0))
+			pole = (pole - d * pole.dot(d)).normalized()
+			var ca := (a * a + l * l - b * b) / (2.0 * a * l)
+			var mid := t.origin + d * a * ca + pole * a * sqrt(maxf(1.0 - ca * ca, 0.0))
+			t.basis = _bone(t.origin, mid, s)
+			glob["%s%d" % ["_fore" if arm else "_shin", i]] = _bone(mid, t.origin + d * l, s)
+		elif n.begins_with("Fore"):
+			t.basis = glob["_fore" + n.right(1)]
+		elif n.begins_with("Shin"):
+			t.basis = glob["_shin" + n.right(1)]
+		elif n.begins_with("Foot"):
+			t.basis = Basis.from_scale(Vector3.ONE * s)
+		glob[n] = t
+		if n == "Skirt" or p.get("hidden", false):
+			continue
+		var m := (p.mesh as ArrayMesh).surface_get_arrays(0)
+		var v: PackedVector3Array = m[Mesh.ARRAY_VERTEX]
+		var nn: PackedVector3Array = m[Mesh.ARRAY_NORMAL]
+		k.c.append_array(m[Mesh.ARRAY_COLOR] as PackedColorArray)
+		for i in v.size():
+			k.v.append(t * v[i])
+			k.n.append((t.basis * nn[i]).normalized())
+	# Offener Helm mit Schirm und hochgeschobener Brille
+	k.xf = glob["Head"]
+	k.blob(Vector3(0, 0.155, 0.018), Vector3(0.150, 0.155, 0.165), helmet, 16, 10, 0.0)
+	for i in 14:
+		# Heller Streifen, der sich um den Helm legt
+		var a := lerpf(-0.35, PI + 0.55, i / 14.0)
+		var b := lerpf(-0.35, PI + 0.55, (i + 1) / 14.0)
+		var q: Array[Vector3] = []
+		for e: Array in [[a, -1.0], [a, 1.0], [b, 1.0], [b, -1.0]]:
+			q.append(Vector3(float(e[1]) * 0.020, 0.155 + sin(e[0]) * 0.160, 0.018 - cos(e[0]) * 0.170))
+		k.quad_n(q[0], q[1], q[2], q[3], VehicleModel.CREAM, Vector3(0, sin((a + b) * 0.5), -cos((a + b) * 0.5)))
+	k.frustum(Vector3(0, 0.225, -0.175), Vector2(0.21, 0.14), Vector2(0.19, 0.11), 0.014, VehicleModel.BLACK, Vector2.ZERO, Vector3(-0.15, 0, 0))
+	k.bevel(Vector3(0, 0.185, -0.145), Vector3(0.20, 0.062, 0.045), 0.014, VehicleModel.BLACK)
+	k.box(Vector3(0, 0.187, -0.169), Vector3(0.17, 0.040, 0.004), Color(0.95, 0.66, 0.25))
+	return k.instance()
+
+
+## Knochen von a nach b, der im Bauplan nach unten zeigt
+static func _bone(a: Vector3, b: Vector3, s: float) -> Basis:
+	var y := (a - b).normalized()
+	var x := (Vector3.RIGHT - y * y.x).normalized()
+	return Basis(x, y, x.cross(y)).scaled(Vector3.ONE * s)

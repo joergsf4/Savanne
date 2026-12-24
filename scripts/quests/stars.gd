@@ -66,10 +66,11 @@ static func grade(q: Quest, variant_kind := "") -> void:
 static func _time(q: Quest) -> float:
 	var sum := 40.0
 	var at := Vector3.INF
+	var pace := PACE * (float(Game.truck.spec.pace) if is_instance_valid(Game.truck) else 1.0)
 	for s: Dictionary in q.steps:
 		if s.t == "tour":
 			for p: Vector3 in s.pts:
-				sum += (WorldGen.flat_dist(at, p) if at != Vector3.INF else 0.0) / PACE + 30.0
+				sum += (WorldGen.flat_dist(at, p) if at != Vector3.INF else 0.0) / pace + 30.0
 				at = p
 			continue
 		var p := at
@@ -82,7 +83,7 @@ static func _time(q: Quest) -> float:
 		elif s.has("pos"):
 			p = s.pos
 		if at != Vector3.INF:
-			sum += WorldGen.flat_dist(at, p) / PACE
+			sum += WorldGen.flat_dist(at, p) / pace
 		at = p
 		sum += {"search": 60.0, "pull": 60.0, "herd": 120.0}.get(s.t, 12.0) as float
 	return ceilf(sum / 10.0) * 10.0

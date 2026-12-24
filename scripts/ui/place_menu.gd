@@ -46,11 +46,17 @@ func _fill() -> void:
 		var no := qm.why_not(q)
 		var head := "Gleiches Ziel, " if q.extra == "mate" else ""
 		var pay := int(qm.pay_of(q) * (QuestManager.COMBO if no == "" and not qm.running.is_empty() else 1.0))
-		var ob := _wide(left, "%s%s, %s: %s\n%s\n%s%s" % [head, QuestFactory.LABELS[q.kind], Stars.LEVELS[q.level], q.title, q.text, "Bonusstern: %s\n" % Stars.text(q) if no == "" and not q.bonus.is_empty() else "", "Lohn bis %d Münzen" % pay if no == "" else no + "."], _take.bind(q), 540.0)
+		var ob := _wide(left, "%s%s, %s: %s\n%s\n%s%s" % [head, QuestFactory.LABELS[q.kind], Stars.LEVELS[q.level], q.title, q.text, "Bonusstern: %s\n" % Stars.text(q) if no == "" and not q.bonus.is_empty() else "", ("Lohn bis %d Münzen" % pay if no == "" else no + ".") + _ideal(q)], _take.bind(q), 540.0)
 		ob.disabled = no != ""
 	_well(left)
-	right.add_child(UiKit.label("Versorgung", 22))
 	var garage: bool = place.kind == "garage"
+	if garage or Game.cars.size() > 1:
+		right.add_child(UiKit.label("Fahrzeug: %s" % t.spec.name, 22))
+		_wide(right, "Fahrzeuge kaufen und wechseln" if garage else "Fahrzeug wechseln", _cars)
+	if garage:
+		var open := Game.UPGRADES.size() - Game.upgrades.size()
+		_wide(right, "Umbauten: %s" % ("alle eingebaut" if open == 0 else "noch %d zu haben" % open), _parts)
+	right.add_child(UiKit.label("Versorgung", 22))
 	var pumps: bool = garage or place.kind == "fuel"
 	var price := 1.0 if pumps else 1.5
 	var liters := minf(t.tank_size() - t.fuel, Game.money / price)
@@ -70,18 +76,44 @@ func _fill() -> void:
 	if garage:
 		right.add_child(UiKit.label("Fahrschule", 22))
 		_wide(right, "Üben: 4L, Sperren und Winde", _school)
-		right.add_child(UiKit.label("Umbauten", 22))
-		for k: String in Game.UPGRADES:
-			var u: Dictionary = Game.UPGRADES[k]
-			var own := Game.has_upgrade(k)
-			var b := _wide(right, "%s, %s\n%s" % [u.name, "eingebaut" if own else "%d Münzen, ab Ansehen %d" % [u.cost, u.rep], u.text], _buy.bind(k))
-			b.disabled = own or Game.money < int(u.cost) or Game.rep < int(u.rep)
 	if not Game.touch:
 		_v.add_child(go)
 	if place.kind == "fuel" and Game.quests.task_at(place) == "" and not fb.disabled:
 		fb.grab_focus()
 	elif not UiKit.focus_first(left):
 		go.grab_focus()
+
+
+func _cars() -> void:
+	for c in _v.get_children():
+		_v.remove_child(c)
+		c.queue_free()
+	_v.add_child(UiKit.label("Fahrzeuge", 32, UiKit.ACCENT))
+	var purse := UiKit.label("", 18)
+	var count := func() -> void: purse.text = "%d Münzen   Ansehen %d   Wechseln kostet nichts, in jedem Ort" % [Game.money, Game.rep]
+	count.call()
+	_v.add_child(purse)
+	var page := CarPage.new()
+	_v.add_child(page)
+	page.setup(place.kind == "garage")
+	page.changed.connect(count)
+	page.back.connect(_fill)
+
+
+## Umbauten gelten für alle Fahrzeuge, an denen es das Teil gibt
+func _parts() -> void:
+	for c in _v.get_children():
+		_v.remove_child(c)
+		c.queue_free()
+	_v.add_child(UiKit.label("Umbauten", 32, UiKit.ACCENT))
+	_v.add_child(UiKit.label("%d Münzen   Ansehen %d   Gelten für alle Fahrzeuge, an denen es das Teil gibt" % [Game.money, Game.rep], 18))
+	for k: String in Game.UPGRADES:
+		var u: Dictionary = Game.UPGRADES[k]
+		var own := Game.has_upgrade(k)
+		var b := _wide(_v, "%s, %s\n%s" % [u.name, "eingebaut" if own else "%d Münzen, ab Ansehen %d" % [u.cost, u.rep], u.text], _buy.bind(k), 700.0)
+		b.disabled = own or Game.money < int(u.cost) or Game.rep < int(u.rep)
+	_v.add_child(UiKit.button("Zurück", _fill))
+	UiKit.focus_first(_v)
 
 
 ## Übungen fürs Gelände, beliebig oft
@@ -147,7 +179,15 @@ func _aboard() -> String:
 		if not full.has(k[0]):
 			free.append(k[1])
 	var on := Game.quests.running.map(func(q: Quest) -> String: return q.title)
-	return "Unterwegs: %s.\n%s" % [", ".join(on), "Noch frei: %s. Zusammen bringt jeder Auftrag 15 %% mehr." % ", ".join(free) if not free.is_empty() and Game.quests.running.size() < QuestManager.MAX_RUN else "Mehr passt nicht ins Auto."]
+	return "Unterwegs: %s.\n%s" % [", ".join(on), "Noch frei: %s. Zusammen bringt jeder Auftrag 15 %% mehr." % ", ".join(free) if not free.is_empty() and Game.quests.running.size() < QuestManager.MAX_RUN else "Mehr passt nicht hinein."]
+
+
+## Das geeignete Fahrzeug, sobald man die Wahl kennt
+func _ideal(q: Quest) -> String:
+	if Garage.fits_best(Game.truck.kind, q) and Garage.cant(Game.truck.kind, q) == "":
+		return "  %s: 25 %% mehr" % Game.truck.spec.short
+	var l := Garage.ideal(q).map(func(k: String) -> String: return Garage.spec(k).short)
+	return "" if l.is_empty() else "  Ideal: %s, 25 %% mehr" % " oder ".join(l)
 
 
 func _task(q: Quest) -> void:
@@ -185,9 +225,9 @@ func _buy(k: String) -> void:
 	Game.money -= int(u.cost)
 	Game.upgrades.append(k)
 	if k == "rack":
-		Game.truck.add_child(TruckModel.rack())
+		Game.truck.fit_rack()
 	Game.sfx("success")
-	_fill()
+	_parts()
 
 
 func _unhandled_input(e: InputEvent) -> void:

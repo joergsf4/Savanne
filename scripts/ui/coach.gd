@@ -22,8 +22,14 @@ static func advice(t: Truck) -> String:
 	var gas := maxf(t.in_gas, t.in_brake)
 	if t.winch.attached:
 		return "Seil einziehen {reel_in} und ein wenig Gas dazu"
+	if not t.has_winch():
+		if gas > 0.75 and t.avg_slip > 1.5:
+			return "Weniger Gas! Durchdrehende Räder graben sich nur tiefer ein"
+		return "Festgefahren %s. " % where + "Hier hilft Schieben {interact}, mit Bremse rückwärts" if where != "" else "Der Wagen kommt nicht vom Fleck. Schieben {interact}, mit Bremse rückwärts"
 	if d.mode != Drivetrain.Mode.L4:
 		return ("Festgefahren %s. " % where if where != "" else "Der Wagen kommt nicht vom Fleck. ") + "Untersetzung 4L einlegen {drive_mode}"
+	if int(t.spec.locks) == 0:
+		return ""
 	var need := 1 if t.trial == "sand" else 2
 	if d.lock < need:
 		return "Einzelne Räder drehen durch. Sperren schließen {locks}" + (", beide" if need == 2 else "")
@@ -68,6 +74,9 @@ func watch(dt: float) -> void:
 	if seen.has(t.kind) or _quiet > 0.0:
 		return
 	seen[t.kind] = true
+	if not truck.has_winch():
+		_say("%s voraus! Besser außen herum. Steckst du fest, hilft nur Schieben" % Trials.NAMES[t.kind], 8.0)
+		return
 	_say({"mud": "Morast voraus! Außen herum, oder 4L, beide Sperren und wenig Gas",
 		"sand": "Tiefsand voraus! 4L und Mittelsperre, dann ruhig durchziehen",
 		"hill": "Steilhang voraus! 4L, beide Sperren und mit halbem Gas gerade hinauf"}[t.kind], 8.0)

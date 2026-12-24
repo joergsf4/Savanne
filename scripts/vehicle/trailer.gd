@@ -3,7 +3,6 @@ extends RigidBody3D
 ## Einachsanhänger: eigene Federung und Reifen, hängt an einem Kugelgelenk am Truck.
 ## Der Nullpunkt liegt auf Höhe der Radnaben, vorne ist -Z.
 
-const HITCH := Vector3(0, 0.20, 2.34)      ## Kupplung am Truck
 const TONGUE := Vector3(0, 0.20, -2.05)    ## Kupplung am Anhänger
 const EMPTY := 340.0
 const DROOP := 0.14
@@ -77,7 +76,7 @@ func hook_up() -> void:
 	# Steht doch etwas im Weg, bleibt der Kasten durchlässig, bis er frei ist. Sonst schleudert ihn die Physik weg.
 	_box.disabled = not fit.free
 	var space := get_world_3d().direct_space_state
-	var hitch := truck.global_transform * HITCH
+	var hitch := truck.global_transform * (truck.spec.hitch as Vector3)
 	for k in 3:
 		# Feder gleich ins Gleichgewicht: messen, dann um die Kupplung nachstellen
 		global_transform = t
@@ -120,7 +119,7 @@ static func pose_behind(tr: Truck, exclude: Array[RID]) -> Dictionary:
 	var space := tr.get_world_3d().direct_space_state
 	var first := {}
 	for a: float in [0.0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.9, -0.9]:
-		var t := _on_ground(tr.global_transform, a, space, exclude)
+		var t := _on_ground(tr, a, space, exclude)
 		q.transform = t * Transform3D(Basis.IDENTITY, Vector3(0, 0.68, 0.05))
 		if space.intersect_shape(q, 1).is_empty():
 			return {"pose": t, "free": true}
@@ -129,8 +128,9 @@ static func pose_behind(tr: Truck, exclude: Array[RID]) -> Dictionary:
 	return first
 
 
-static func _on_ground(tt: Transform3D, yaw: float, space: PhysicsDirectSpaceState3D, exclude: Array[RID]) -> Transform3D:
-	var hitch := tt * HITCH
+static func _on_ground(tr: Truck, yaw: float, space: PhysicsDirectSpaceState3D, exclude: Array[RID]) -> Transform3D:
+	var tt := tr.global_transform
+	var hitch := tt * (tr.spec.hitch as Vector3)
 	var back := tt.basis.z.rotated(Vector3.UP, yaw)
 	back.y = 0.0
 	back = back.normalized()
@@ -187,7 +187,7 @@ func settled() -> bool:
 
 ## Abstand der beiden Kupplungshälften, für Tests
 func gap() -> float:
-	return (truck.global_transform * HITCH).distance_to(global_transform * TONGUE)
+	return (truck.global_transform * (truck.spec.hitch as Vector3)).distance_to(global_transform * TONGUE)
 
 
 func _physics_process(dt: float) -> void:
@@ -237,8 +237,13 @@ func _physics_process(dt: float) -> void:
 func _limit_yaw() -> void:
 	var up := truck.global_basis.y
 	var yaw := (-truck.global_basis.z).signed_angle_to(-global_basis.z, up)
+	var rate := (angular_velocity - truck.angular_velocity).dot(up)
+	if float(truck.spec.tame) > 1.0 and not tipped():
+		# Schwere oder lange Zugwagen beruhigen den Anhänger
+		var c := clampf(-rate * (float(truck.spec.tame) - 1.0) * mass * 1.2, -4000.0, 4000.0)
+		apply_torque(up * c)
+		truck.apply_torque(-up * c)
 	if absf(yaw) > MAX_YAW and not tipped():
-		var rate := (angular_velocity - truck.angular_velocity).dot(up)
 		var m := clampf(-(yaw - signf(yaw) * MAX_YAW) * 60000.0 - rate * 8000.0, -28000.0, 28000.0)
 		apply_torque(up * m)
 		truck.apply_torque(-up * m)
@@ -332,7 +337,7 @@ func _build() -> void:
 	m.cyl(Vector3(0.12, 0.50, -1.55), Vector3(0.12, 0.10, -1.55), 0.025, 0.025, TruckModel.STEEL, 8)
 	t.cyl(Vector3(0.09, 0.08, -1.55), Vector3(0.15, 0.08, -1.55), 0.075, 0.075, TruckModel.BLACK, 12)
 	p.box(Vector3(0, 0.52, 1.292), Vector3(0.40, 0.09, 0.012), TruckModel.CREAM)
-	TruckModel._text(t, "CT 060", Vector3(0, 0.52, 1.300), 0.0115, TruckModel.BLACK, false)
+	TruckModel._text(t, TruckModel.PLATE, Vector3(0, 0.52, 1.300), 0.0115, TruckModel.BLACK, false)
 	_cargo(c, t, m)
 	add_child(TruckModel._mesh(p, TruckModel.mat("paint")))
 	add_child(TruckModel._mesh(t, TruckModel.mat("trim")))

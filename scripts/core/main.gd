@@ -227,6 +227,7 @@ func _process(dt: float) -> void:
 			_autosave = 45.0
 			Game.save_game()
 	_near_place()
+	_push()
 	if Game.quests.radio == null and truck.flipped_t > 1.5 and Input.is_action_just_pressed("interact"):
 		truck.set_upright()
 
@@ -341,6 +342,8 @@ func _build() -> void:
 		var st := _start_pose(g)
 		truck.reset_to(st.origin, st.basis.get_euler().y)
 	else:
+		if str(_save.get("car", "gelaende")) != "gelaende":
+			truck.become(_save.car)
 		truck.reset_to(free_place(_save.pos - Vector3(0, 0.3, 0), _save.yaw), _save.yaw)
 		truck.fuel = _save.fuel
 		truck.condition = _save.condition
@@ -393,6 +396,15 @@ func _start_pose(p: Dictionary) -> Transform3D:
 				pos = pts[i]
 				dir = (pts[i + 1] - pts[i - 1]).normalized()
 	return Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), world.ground(pos.x, pos.y))
+
+
+## Festgefahren ohne Winde: Taste halten und schieben, mit der Bremse rückwärts
+func _push() -> void:
+	var on := truck.can_push and hud.place_prompt == "" and Game.quests.prompt_action == "" and Game.quests.radio == null
+	hud.push_prompt = ("%s halten und schieben" % Game.glyph("interact")).strip_edges() if on else ""
+	if Game.touch and on:
+		hud.push_prompt = "Halten zum Schieben"
+	truck.pushing = (-1.0 if truck.in_brake > 0.1 else 1.0) if on and Input.is_action_pressed("interact") else 0.0
 
 
 func _near_place() -> void:

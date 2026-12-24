@@ -27,7 +27,7 @@ var level := 1.0             ## leiser in der Vorführung
 func _ready() -> void:
 	it = self
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for q: Array in [["engine", _engine], ["load", _load_layer], ["gravel", _gravel], ["soft", _noise.bind(1.4, 0.07, 1.3)], ["wet", _wet], ["wind", _noise.bind(2.5, 0.03, 2.2)],
+	for q: Array in [["engine", _engine], ["engine_bike", _single], ["load", _load_layer], ["gravel", _gravel], ["soft", _noise.bind(1.4, 0.07, 1.3)], ["wet", _wet], ["wind", _noise.bind(2.5, 0.03, 2.2)],
 			["skid", _noise.bind(1.0, 0.45, 0.35)], ["night", _crickets], ["cicada", _cicadas], ["winch", _whir]]:
 		_loop(q[0], q[1])
 	# Klänge im Raum, als Schleife an einem Objekt
@@ -191,10 +191,17 @@ func _process(dt: float) -> void:
 	var v := truck.speed_kmh()
 	var r := d.rpm() / 1500.0
 	var on := 1.0 if d.we > 25.0 else 0.0
-	_mix("engine", (0.16 + 0.05 * r) * on, r)
+	var tone: Array = truck.spec.sound
+	var single: bool = tone[2] == "engine_bike"
+	if single:
+		r *= 0.5                 # ein Zylinder, aufgenommen bei 3000/min
+	r *= float(tone[0])
+	on *= float(tone[1])
+	_mix("engine", 0.0 if single else (0.16 + 0.05 * r) * on, r)
+	_mix("engine_bike", (0.15 + 0.05 * r) * on if single else 0.0, r)
 	# Beim Schalten nimmt der Fahrer das Gas weg. Die Schicht läuft immer mit und wird nur lauter.
 	var gas := clampf(d.throttle, 0.0, 1.0) * (0.15 if d.shift_t > 0.0 else 1.0)
-	_mix("load", (0.03 + 0.27 * gas) * on, r)
+	_mix("load", (0.03 + 0.27 * gas) * on * (0.45 if single else 1.0), r)
 	if d.gear != _gear:
 		_gear = d.gear
 		play("clunk", -19.0 + linear_to_db(maxf(level, 0.001)))
@@ -304,6 +311,30 @@ func _engine() -> PackedFloat32Array:
 			s += (sin(TAU * 285.0 * t) * 0.24 + sin(TAU * 520.0 * t) * 0.13) * e
 			s += lp * exp(-t * 170.0) * 0.52
 			o[(k * pulse + i) % n] += s * a * 0.62
+	return o
+
+
+## Einzylinder der Enduro bei 3000/min: 25 trockene Schläge je Sekunde mit hellem Auspuff
+func _single() -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	var pulse := RATE / 25
+	var n := pulse * 24
+	var o := PackedFloat32Array()
+	o.resize(n)
+	for k in 24:
+		var a := rng.randf_range(0.88, 1.06)
+		var lp := 0.0
+		for i in int(pulse * 1.6):
+			var t := float(i) / RATE
+			lp += (rng.randf_range(-1, 1) - lp) * 0.34
+			var s := sin(TAU * 88.0 * t) * exp(-t * 52.0) * 0.62 + sin(TAU * 196.0 * t) * exp(-t * 78.0) * 0.40
+			s += sin(TAU * 430.0 * t) * exp(-t * 110.0) * 0.22 + lp * exp(-t * 120.0) * 0.50
+			# Ansaugen auf halbem Weg zum nächsten Schlag
+			var u := t - 0.02
+			if u > 0.0:
+				s += lp * 0.16 * exp(-u * 90.0)
+			o[(k * pulse + i) % n] += s * a * 0.60
 	return o
 
 

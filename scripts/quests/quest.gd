@@ -99,3 +99,43 @@ func slots() -> Array[String]:
 	if kind in ["offroad", "school"] and not "hitch" in out:
 		out.append("hitch")
 	return out
+
+
+## Was der Auftrag höchstens zugleich verlangt: Personen, Gewicht, Technik
+func demand() -> Dictionary:
+	var d := {"people": 0, "kg": 0.0, "hitch": false, "crew": false, "animal": false, "winch": false, "mode": 0, "lock": 0}
+	var loads: Array = [] if cargo.is_empty() else [cargo]
+	for s: Dictionary in steps:
+		if s.t == "pull" or s.get("hook", false) or s.get("tow", false):
+			d.winch = true
+		d.mode = maxi(d.mode, int(s.get("mode", 0)))
+		d.lock = maxi(d.lock, int(s.get("lock", 0)))
+		for a: Array in s.get("do", []):
+			if a[0] == "load":
+				loads.append(a[1])
+	for c: Dictionary in loads:
+		if c.has("crew"):
+			d.crew = true
+		elif c.has("trailer"):
+			d.hitch = true
+		elif c.get("model", "") == "antelope":
+			d.animal = true
+			d.kg = maxf(d.kg, float(c.mass))
+		elif c.get("people", false):
+			d.people = maxi(d.people, maxi((c.get("guests", []) as Array).size(), 1))
+		else:
+			d.kg = maxf(d.kg, float(c.mass))
+	return d
+
+
+## Stichworte, mit denen ein Fahrzeug als passend gilt (Garage: best)
+func tags() -> Array[String]:
+	var out: Array[String] = [kind]
+	var d := demand()
+	if kind == "project":
+		out.append("trailer" if d.hitch else "delivery")
+	if kind in ["delivery", "breakdown"] and d.kg <= 100.0:
+		out.append("light")
+	if d.winch:
+		out.append("winch")
+	return out

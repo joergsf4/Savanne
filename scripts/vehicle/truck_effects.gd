@@ -147,12 +147,22 @@ func _splash_emitter(at: Vector3) -> GPUParticles3D:
 	return p
 
 
+## Nach einem Fahrzeugwechsel: Staub, Spritzer und Spuren an die neuen Räder
+func fit() -> void:
+	for i in 4:
+		var w := truck.wheels[i]
+		_dust[i].position = w.pos + Vector3(0, -0.3, 0.25)
+		_splash[i].position = w.pos + Vector3(signf(w.pos.x) * 0.10, -0.08, 0.15)
+		_last[i] = Vector3.ZERO
+
+
 func _physics_process(_dt: float) -> void:
 	var v := truck.speed_kmh()
+	var tread: float = truck.spec.tread
 	for i in 4:
 		var w := truck.wheels[i]
 		var amt := 0.0
-		if w.contact:
+		if w.contact and not (truck.bike and i % 2 == 1):
 			amt = clampf((v - 9.0) / 55.0, 0.0, 0.8) + clampf((w.slip - 0.8) / 5.0, 0.0, 0.7)
 			if w.surface == WorldGen.Surf.ROCK:
 				amt *= 0.3
@@ -163,13 +173,13 @@ func _physics_process(_dt: float) -> void:
 			if w.body == null and w.surface != WorldGen.Surf.WATER and w.point.distance_to(_last[i]) > 0.38:
 				# Jeder Stempel reicht genau vom letzten Punkt bis hierher: eine durchgehende Spur
 				var step := w.point - _last[i]
-				var b := Basis(w.right, w.normal, w.right.cross(w.normal)).orthonormalized()
+				var b := Basis(w.right, w.normal, w.right.cross(w.normal)).orthonormalized().scaled_local(Vector3(tread, 1, 1))
 				var at := w.point
 				var l := 0.42
 				if step.length() < 1.5:
 					var z := (step - w.normal * step.dot(w.normal)).normalized()
 					l = step.length()
-					b = Basis(w.normal.cross(z), w.normal, z).orthonormalized().scaled_local(Vector3(1, 1, step.length() / 0.42))
+					b = Basis(w.normal.cross(z), w.normal, z).orthonormalized().scaled_local(Vector3(tread, 1, step.length() / 0.42))
 					at -= step * 0.5
 				_last[i] = w.point
 				_mm.set_instance_transform(_next, Transform3D(b, at + w.normal * 0.025))
@@ -183,7 +193,7 @@ func _physics_process(_dt: float) -> void:
 				_next = (_next + 1) % MARKS
 		_dust[i].amount_ratio = clampf(amt, 0.0, 1.0)
 		_dust[i].emitting = amt > 0.02
-		var wet := clampf(truck.wade * 4.0, 0.0, 1.0) * clampf((absf(w.omega) * TruckWheel.R - 0.8) / 6.0, 0.0, 1.0)
+		var wet := clampf(truck.wade * 4.0, 0.0, 1.0) * clampf((absf(w.omega) * w.r - 0.8) / 6.0, 0.0, 1.0)
 		_splash[i].amount_ratio = wet
 		_splash[i].emitting = wet > 0.03
 	if Engine.get_physics_frames() % 12 == 0 and Game.settings.vibration and Game.playing and not get_tree().paused:

@@ -62,10 +62,13 @@ func _process(dt: float) -> void:
 	truck.driver.visible = mode != 2
 	truck.glass.visible = mode != 2
 	if mode > 0:
-		var eye := Vector3(0, 1.12, -0.85) if mode == 1 else Vector3(-0.38, 1.235, 0.06)
+		var eye: Vector3 = truck.spec.eye_hood if mode == 1 else truck.spec.eye
+		if truck.bike:
+			# Der Kopf bleibt in der Kurve gerader als das Motorrad
+			t.basis = t.basis.slerp(Basis(Vector3.UP, atan2(t.basis.z.x, t.basis.z.z)), 0.45)
 		near = 0.05 if mode == 2 else 0.12
 		fov = 68.0 if mode == 1 else 75.0
-		global_transform = t * Transform3D(Basis.from_euler(Vector3(-_pitch - 0.05, _yaw, 0)), eye)
+		global_transform = t * Transform3D(Basis.from_euler(Vector3(-_pitch + (float(truck.spec.look) if mode == 2 else -0.05), _yaw, 0)), eye)
 		return
 	near = 0.12
 	fov = 58.0 + clampf(truck.speed_kmh() * 0.09, 0.0, 9.0)
@@ -78,10 +81,10 @@ func _process(dt: float) -> void:
 		# Ein Stück in Fahrtrichtung statt nur über die Haube schauen
 		h = lerp_angle(h, atan2(-flat.x, -flat.y), 0.35) - truck.steer * clampf(truck.forward_speed() / 14.0, 0.0, 1.0) * 0.22
 	_heading = lerp_angle(_heading, h, 1.0 - exp(-dt * 3.2))
-	var dist := 11.0 if truck.trailer != null else (8.5 if truck.winch.attached else 7.4)
+	var dist: float = truck.spec.cam[2 if truck.trailer != null else (1 if truck.winch.attached else 0)]
 	_dist = lerpf(_dist, dist, 1.0 - exp(-dt * 2.0)) if _init_done else dist
 	var b := Basis.from_euler(Vector3(-0.24 - _pitch, _heading + _yaw, 0))
-	var focus := t.origin + Vector3(0, 1.35, 0)
+	var focus := t.origin + Vector3(0, 1.35 if truck.kind != "berge" else 1.7, 0)
 	var want := focus + b * Vector3(0, 0, _dist)
 	if truck.world != null:
 		want.y = maxf(want.y, truck.world.height_at(want.x, want.z) + 0.7)

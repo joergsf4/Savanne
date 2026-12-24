@@ -3,28 +3,18 @@ extends RigidBody3D
 ## Geländewagen mit eigener Feder-, Reifen- und Antriebsphysik.
 
 # --- Abstimmung: hier drehen, wenn sich das Fahren anders anfühlen soll -------
-const BASE_MASS := 2100.0
-const SPRING := 41000.0          ## N/m je Rad
+# Die Zahlen je Fahrzeug stehen in garage.gd, hier nur, was für alle gilt.
 const DAMP_BUMP := 2500.0        ## Dämpfung beim Einfedern
 const DAMP_REBOUND := 4300.0     ## Dämpfung beim Ausfedern
 const DAMP_MAX := 5500.0
-const DROOP := 0.16              ## Ausfederweg
-const BUMP := 0.15               ## Einfederweg bis Anschlag
 const BUMP_STOP := 260000.0
-const ARB_FRONT := 10500.0       ## Stabilisatoren
-const ARB_REAR := 6000.0
-const INERTIA := Vector3(3300, 3700, 1150)
-const COM := Vector3(0, 0.27, -0.05)
 const BRAKE_FRONT := 3000.0      ## Nm je Rad
 const BRAKE_REAR := 1700.0
 const LOAD_SENS := 0.15          ## Reifen verlieren unter Last etwas Reibwert
-const WHEEL_LOAD := BASE_MASS * 9.81 * 0.25
 const HANDBRAKE := 4200.0
-const STEER_MAX := 0.60          ## rad im Stand
-const STEER_FADE := 11.0         ## m/s, ab hier deutlich weniger Einschlag
-const DRAG := 1.0
 const SUBSTEPS := 8
 const FUEL_SCALE := 11.0         ## Verbrauch gestreckt auf die Kartengröße
+const FALL := 4.5                ## Stoß in m/s, der das Motorrad umwirft
 
 # Untergrund: Reibung, Rollwiderstand, Rauheit (m), Einsinken (m)
 const SURF := {
@@ -49,6 +39,19 @@ const TRIAL := {
 signal bumped(strength: float)
 signal bottomed(strength: float)     ## Feder schlägt durch
 
+var kind := "gelaende"
+var spec: Dictionary = Garage.spec("gelaende")
+var mk := 1.0                    ## Masse im Verhältnis zum Geländewagen
+var base_mass := 2100.0
+var droop := 0.16                ## Ausfederweg
+var bump := 0.15                 ## Einfederweg bis Anschlag
+var bike := false
+var fallen := false              ## Motorrad liegt auf der Seite
+var _lat := 0.0                ## Seitenbeschleunigung, zu der sich das Motorrad neigt
+var can_push := false          ## Hinweis zum Schieben zeigen
+var _stuck := 0.0
+var _offer := 0.0
+var pushing := 0.0               ## Schieben von Hand, wo es keine Winde gibt: 1 vor, -1 zurück
 var world: WorldGen
 var surface_override := -1
 var trial_override := Callable() ## Tests: Punkt -> [Art, Tiefe]
@@ -63,7 +66,7 @@ var load_node := Node3D.new()
 var seat_node := Node3D.new()
 var driver: Node3D
 var glass: Node3D
-var model: TruckModel
+var model: VehicleModel
 var dirt := 0.0                  ## Staub auf dem Lack, Wasser wäscht ihn ab
 var washed := 0.0
 var trailer: Trailer
@@ -95,7 +98,10 @@ var avg_slip := 0.0
 var _rough := FastNoiseLite.new()
 var _prev_v := Vector3.ZERO
 var _vis: Array[Node3D] = []
-var _wheel_ring: Node3D
+var _rise: Array[float] = [0.0, 0.0, 0.0, 0.0]   ## gezeigte Einfederung
+var _parts: Array[Node3D] = []
+var _shapes: Array[CollisionShape3D] = []
+var fx_node: TruckEffects
 var _spots: Array[SpotLight3D] = []
 var _query := PhysicsRayQueryParameters3D.new()
 var _reversing := false
@@ -106,10 +112,7 @@ var _warm := 0
 
 
 func _init() -> void:
-	mass = BASE_MASS
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = COM
-	inertia = INERTIA
 	can_sleep = false
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -130,41 +133,50 @@ func _init() -> void:
 		var w := TruckWheel.new()
 		w.front = i < 2
 		w.side = -1.0 if i % 2 == 0 else 1.0
-		w.pos = Vector3(w.side * 0.78, 0, -1.375 if w.front else 1.375)
 		wheels.append(w)
-	for s: Array in [[Vector3(1.68, 0.62, 4.3), Vector3(0, 0.42, 0)], [Vector3(1.5, 0.72, 2.6), Vector3(0, 1.13, 0.74)]]:
+	_apply_spec("gelaende")
+
+
+## Fahrwerte und Kollisionsform aus der Tabelle übernehmen
+func _apply_spec(k: String) -> void:
+	kind = k
+	spec = Garage.spec(k)
+	base_mass = spec.mass
+	mk = base_mass / Garage.REF_MASS
+	droop = spec.droop
+	bump = spec.bump
+	bike = spec.bike
+	l_per_km = spec.use
+	_use_l = 0.0
+	_use_m = 0.0
+	fallen = false
+	for w in wheels:
+		w.r = spec.r
+		w.inertia = spec.wheel_i
+		w.pos = Vector3(w.side * float(spec.track), 0, spec.axles[0 if w.front else 1])
+	for c in _shapes:
+		remove_child(c)
+		c.queue_free()
+	_shapes.clear()
+	for s: Array in spec.boxes:
 		var b := BoxShape3D.new()
 		b.size = s[0]
 		var cs := CollisionShape3D.new()
 		cs.shape = b
 		cs.position = s[1]
 		add_child(cs)
+		_shapes.append(cs)
+	dt_train.setup(spec)
+	set_extra_mass(0.0)
 
 
 func _ready() -> void:
-	model = TruckModel.new()
-	add_child(model)
-	glass = model.glass
-	_wheel_ring = model.steering
-	if Game.has_upgrade("rack"):
-		add_child(TruckModel.rack())
-	_wheel_ring.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	driver = Models.bust(4)
-	driver.position = Vector3(-0.4, 0.74, 0.1)
-	add_child(driver)
-	seat_node.position = Vector3(0.4, 0.74, 0.1)
+	add_child(load_node)
 	add_child(seat_node)
-	add_child(TruckEffects.new())
-	for w in wheels:
-		var n := TruckModel.wheel(TruckWheel.R)
-		var piv := Node3D.new()
-		piv.add_child(n)
-		piv.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		add_child(piv)
-		_vis.append(piv)
-	for sx: float in [-0.6, 0.6]:
+	fx_node = TruckEffects.new()
+	add_child(fx_node)
+	for sx: float in [-1.0, 1.0]:
 		var l := SpotLight3D.new()
-		l.position = Vector3(sx, 0.6, -2.2)
 		l.rotation.x = -0.07
 		l.spot_range = 75.0
 		l.spot_angle = 32.0
@@ -175,13 +187,77 @@ func _ready() -> void:
 		l.visible = false
 		add_child(l)
 		_spots.append(l)
-	load_node.position = Vector3(0, 0.78, 1.38)
-	add_child(load_node)
 	winch = Winch.new()
 	winch.truck = self
 	add_child(winch)
 	_query.exclude = [get_rid()]
 	_query.collision_mask = 1   # abgeworfene Kisten heben den Wagen nicht an
+	_dress()
+
+
+## Alles Sichtbare des Fahrzeugs neu aufbauen
+func _dress() -> void:
+	for n in _parts:
+		remove_child(n)
+		n.queue_free()
+	_parts.clear()
+	_vis.clear()
+	model = Garage.model(kind)
+	_part(model)
+	glass = model.glass
+	model.steering.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	fit_rack()
+	driver = model.rider() if bike else Models.bust(4)
+	if not bike:
+		driver.position = spec.driver
+	_part(driver)
+	for i in 4:
+		var piv := Node3D.new()
+		piv.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		piv.add_child(VehicleModel.wheel(spec.r, spec.wheel) if not bike or i % 2 == 0 else Node3D.new())
+		_part(piv)
+		_vis.append(piv)
+	for i in 2:
+		_spots[i].position = (spec.lamps as Vector3) * Vector3(-1.0 if i == 0 else 1.0, 1, 1)
+	seat_node.position = spec.seats[0]
+	load_node.position = spec.beds[0]
+	fx_node.fit()
+
+
+func _part(n: Node3D) -> void:
+	add_child(n)
+	_parts.append(n)
+
+
+## Dachträger, wo er passt
+func fit_rack() -> void:
+	if Game.has_upgrade("rack") and bool(spec.roof):
+		var r := VehicleModel.rack()
+		r.position = spec.rack
+		r.scale = spec.rack_scale
+		_part(r)
+
+
+## Ein anderes Fahrzeug an derselben Stelle. Alle Verweise auf diesen Knoten bleiben gültig.
+func become(k: String) -> void:
+	if winch != null:
+		winch.detach()
+	detach_trailer()
+	lights = false
+	pushing = 0.0
+	_apply_spec(k)
+	if is_node_ready():
+		_dress()
+		show_load([], [])
+		var f := -global_basis.z
+		var p := global_position
+		if world != null:
+			p.y = world.height_at(p.x, p.z)
+		reset_to(p, atan2(-f.x, -f.z))
+
+
+func has_winch() -> bool:
+	return float(spec.winch[0]) > 0.0
 
 
 func speed_kmh() -> float:
@@ -194,9 +270,9 @@ func forward_speed() -> float:
 
 func set_extra_mass(m: float) -> void:
 	extra_mass = m
-	mass = BASE_MASS + m
-	center_of_mass = COM.lerp(Vector3(0, 0.85, 1.2), m / mass)
-	inertia = INERTIA * Vector3(1.0 + m / BASE_MASS * 1.1, 1.0 + m / BASE_MASS * 1.1, 1.0 + m / BASE_MASS * 0.8)
+	mass = base_mass + m
+	center_of_mass = (spec.com as Vector3).lerp(spec.load_com, m / mass)
+	inertia = (spec.inertia as Vector3) * Vector3(1.0 + m / base_mass * 1.1, 1.0 + m / base_mass * 1.1, 1.0 + m / base_mass * 0.8)
 
 
 ## Reichweite in km beim zuletzt gefahrenen Verbrauch
@@ -205,7 +281,7 @@ func fuel_range() -> float:
 
 
 func tank_size() -> float:
-	return 95.0 if Game.has_upgrade("tank") else 60.0
+	return float(spec.tank) + (float(spec.tank_up) if Game.has_upgrade("tank") else 0.0)
 
 
 func _read_input(dt: float) -> void:
@@ -236,6 +312,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("drive_mode"):
 		cycle_mode()
 	elif e.is_action_pressed("locks"):
+		if int(spec.locks) == 0:
+			Game.toast("%s hat keine Sperren" % spec.name)
+			return
 		dt_train.lock = (dt_train.lock + 1) % 3
 		Game.sfx("switch")
 		Game.toast(["Sperren offen", "Mittendifferenzial gesperrt", "Mitte und Hinterachse gesperrt"][dt_train.lock])
@@ -256,6 +335,9 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func cycle_mode() -> void:
+	if (spec.modes as Array).size() < 2:
+		Game.toast("%s fährt immer mit Heckantrieb" % spec.name)
+		return
 	var next := (dt_train.mode + 1) % 3
 	if (next == Drivetrain.Mode.L4 or dt_train.mode == Drivetrain.Mode.L4) and speed_kmh() > 12.0:
 		Game.toast("Untersetzung nur unter 12 km/h schaltbar")
@@ -278,7 +360,7 @@ func _physics_process(dt: float) -> void:
 	for a in 2:
 		var l := wheels[a * 2]
 		var r := wheels[a * 2 + 1]
-		var arb := (ARB_FRONT if a == 0 else ARB_REAR) * (l.comp - r.comp)
+		var arb := float(spec.arb[a]) * (l.comp - r.comp)
 		l.load_n = maxf(l.load_n * k_up + arb, 0.0) if l.contact else 0.0
 		r.load_n = maxf(r.load_n * k_up - arb, 0.0) if r.contact else 0.0
 	var grip := 1.12 if Game.has_upgrade("tires") else 1.0
@@ -301,7 +383,7 @@ func _physics_process(dt: float) -> void:
 			var f := w.tyre(h)
 			w.fx += f.x / SUBSTEPS
 			w.fy += f.y / SUBSTEPS
-			w.omega += (w.drive - f.x * TruckWheel.R) * h / w.inertia
+			w.omega += (w.drive - f.x * w.r) * h / w.inertia
 			w.omega = move_toward(w.omega, 0.0, (w.brake + w.roll_res) * h / w.inertia)
 	for w in wheels:
 		if w.contact:
@@ -315,13 +397,66 @@ func _physics_process(dt: float) -> void:
 				w.body.apply_force(-force, w.point - w.body.global_position)
 			avg_slip = maxf(avg_slip, w.slip)
 		w.angle = fmod(w.angle + w.omega * dt, TAU)
-	apply_central_force(-linear_velocity * linear_velocity.length() * DRAG)
+	apply_central_force(-linear_velocity * linear_velocity.length() * float(spec.drag))
 	wade = world.water_depth(global_position.x, global_position.z) if world != null else 0.0
 	if wade > 0.05:
 		# Wasserwiderstand wächst mit Tiefe und Tempo
 		var fl := Vector3(linear_velocity.x, 0, linear_velocity.z)
-		apply_central_force(-fl * wade * (700.0 + 420.0 * fl.length()))
+		apply_central_force(-fl * wade * (700.0 + 420.0 * fl.length()) * mk * float(spec.wade))
+	if bike:
+		_balance()
+	if pushing != 0.0 and not fallen:
+		_push()
 	_feedback(dt)
+
+
+## Motorrad: Der Fahrer legt sich passend zu Tempo und Bogen in die Kurve und stützt sich im Stand ab.
+func _balance() -> void:
+	if fallen:
+		return
+	var f := -global_basis.z
+	var v := forward_speed()
+	var up_hold := clampf((absf(v) - 1.0) / 4.0, 0.0, 1.0)
+	var bend := v * v * tan(steer) / (float(spec.axles[1]) - float(spec.axles[0]))
+	# Die Neigung folgt weich, sonst schleudert ein Lenkruck die Maschine in die Luft
+	_lat = move_toward(_lat, clampf(lerpf(-v * angular_velocity.y, bend, 0.85), -6.5, 6.5) * up_hold, 16.0 * get_physics_process_delta_time())
+	var lat := _lat
+	var lean := -asin(clampf(global_basis.x.y, -1.0, 1.0))
+	if global_basis.y.y < 0.35:
+		fallen = true
+		return
+	var w := 14.0
+	var i := inertia.z
+	apply_torque(f * i * (w * w * (atan(lat / 9.81) - lean) - 1.7 * w * angular_velocity.dot(f)))
+	# Gewicht verlagern: vor und zurück dämpfen, im Flug die Nase dem Weg nach ausrichten
+	var air := not wheels[0].contact and not wheels[2].contact
+	var nose := asin(clampf(f.y, -1.0, 1.0))
+	apply_torque(global_basis.x * inertia.x * ((-6.0 * (nose + 0.05) if air else 0.0) - (4.0 if air else 2.5) * angular_velocity.dot(global_basis.x)))
+	# Er führt auch das ausbrechende Heck: gewünschte gegen wirkliche Drehung
+	if absf(v) > 1.5 and (wheels[0].contact or wheels[2].contact):
+		var turn := -bend / v
+		var most := 6.5 / absf(v)
+		var side := atan2(linear_velocity.dot(global_basis.x), absf(v)) * signf(v)
+		apply_torque(global_basis.y * inertia.y * 20.0 * (clampf(turn, -most, most) - angular_velocity.dot(global_basis.y) - 1.5 * side))
+
+
+## Ohne Winde bleibt nur die Muskelkraft: anbieten, sobald der Wagen feststeckt oder der Tank leer ist
+func _push_offer(dt: float) -> void:
+	var trying := maxf(in_gas, in_brake if dt_train.gear < 0 else 0.0) > 0.3 and in_hand < 0.5
+	_stuck = _stuck + dt if trying and speed_kmh() < 2.5 else maxf(_stuck - dt, 0.0)
+	if _stuck > 1.2 or fuel <= 0.0 and speed_kmh() < 3.0 or pushing != 0.0:
+		_offer = 5.0
+	_offer = maxf(_offer - dt, 0.0)
+	can_push = _offer > 0.0 and not has_winch() and not fallen and flipped_t < 0.5
+
+
+## Von Hand schieben: kräftig, aber nur im Schritttempo
+func _push() -> void:
+	var f := -global_basis.z * signf(pushing)
+	var need := 1.3 - linear_velocity.dot(f)
+	apply_central_force(f * mass * clampf(need * 14.0, 0.0, 9.0))
+	for w in wheels:
+		w.dug = move_toward(w.dug, 0.0, 0.01)
 
 
 func _drive_logic(dt: float) -> void:
@@ -355,29 +490,40 @@ func _drive_logic(dt: float) -> void:
 	dt_train.running = fuel > 0.0
 	var health := clampf(condition / 40.0, 0.45, 1.0)
 	dt_train.throttle = gas * health
-	dt_train.auto_shift(v, dt, brk)
-	var used := (0.00035 + maxf(dt_train.torque_out, 0.0) * dt_train.we * 7.2e-8) * dt * FUEL_SCALE
+	if bike:
+		# Feine Gashand: ein durchdrehendes Hinterrad verliert den Halt zur Seite
+		var spin := maxf(absf(wheels[2].omega), absf(wheels[3].omega)) * wheels[2].r - absf(v)
+		dt_train.throttle *= clampf(1.0 - (spin - 0.7) / 2.0, 0.12, 1.0)
+	dt_train.auto_shift(v, dt, brk, spec.r)
+	var used := (0.00035 * minf(mk, 1.5) + maxf(dt_train.torque_out, 0.0) * dt_train.we * 7.2e-8) * dt * FUEL_SCALE
 	fuel = maxf(fuel - used, 0.0)
 	_use_l += used
-	var lim := STEER_MAX / (1.0 + pow(absf(v) / STEER_FADE, 2.0))
-	if v > 3.0:
+	var top: float = spec.steer
+	var lim := top / (1.0 + pow(absf(v) / float(spec.steer_fade), 2.0))
+	if bike:
+		lim = minf(lim, atan((float(spec.axles[1]) - float(spec.axles[0])) * 6.5 / maxf(v * v, 1.0)))
+	if v > 3.0 and not bike:
 		# Gegenlenken: Rutscht das Heck, darf weiter eingeschlagen werden
 		var side := atan2(linear_velocity.dot(global_basis.x), v)
 		if in_steer * side > 0.0:
-			lim = minf(maxf(lim, absf(side) + 0.05), STEER_MAX)
-	steer = move_toward(steer, clampf(in_steer, -1, 1) * lim, dt * 1.3)
-	brake_cmd = brk * BRAKE_REAR + hold * HANDBRAKE + assist * 2200.0
+			lim = minf(maxf(lim, absf(side) + 0.05), top)
+	steer = move_toward(steer, clampf(in_steer, -1, 1) * lim, dt * (1.3 if not bike else maxf(lim * 2.2, 0.03)))
+	brake_cmd = brk * BRAKE_REAR + hold * HANDBRAKE + assist * 2200.0     # für den Anhänger
+	var bk := mk * float(spec.r) / 0.40
 	for w in wheels:
-		var pedal := brk * (BRAKE_FRONT if w.front else BRAKE_REAR)
+		var pedal := brk * (BRAKE_FRONT if w.front else BRAKE_REAR) * bk
 		if absf(w.vx) > 1.5 and w.contact:
 			# Blockierschutz: Räder drehen weiter, der Wagen bleibt lenkbar
-			pedal *= clampf(1.0 - (1.0 - w.omega * TruckWheel.R / w.vx - 0.08) / 0.10, 0.0, 1.0)
-		w.brake = pedal + (0.0 if w.front else hold * HANDBRAKE) + assist * 2200.0
+			pedal *= clampf(1.0 - (1.0 - w.omega * w.r / w.vx - 0.08) / 0.10, 0.0, 1.0)
+		if bike and w.front:
+			# Vorn nur so fest, dass das Hinterrad am Boden bleibt
+			pedal *= clampf((wheels[2].load_n + wheels[3].load_n) / (mass * 9.81 * 0.12), 0.25, 1.0)
+		w.brake = pedal + (0.0 if w.front else hold * HANDBRAKE * bk) + assist * 2200.0 * bk
 		if hold > 0.3 and absf(v) < 0.5 and w.front:
-			w.brake += 2500.0
+			w.brake += 2500.0 * bk
 		if w.front:
 			# Ackermann: kurveninneres Rad schlägt stärker ein
-			w.steer = steer * (1.0 + 0.16 * w.side * steer / STEER_MAX)
+			w.steer = steer * (1.0 + 0.16 * w.side * steer / top)
 
 
 func _surface(p: Vector3) -> int:
@@ -401,11 +547,12 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 	w.contact = false
 	w.body = null
 	# Drei Strahlen entlang des Radumfangs nähern den runden Reifen an.
-	for o: float in [0.0, 0.26, -0.26]:
-		var drop := sqrt(TruckWheel.R * TruckWheel.R - o * o)
+	var reach := 0.65 * w.r
+	for o: float in [0.0, reach, -reach]:
+		var drop := sqrt(w.r * w.r - o * o)
 		var top := hubw + fwd * o + up * 0.45
 		_query.from = top
-		_query.to = top - up * (0.45 + DROOP + drop)
+		_query.to = top - up * (0.45 + droop + drop)
 		var hit := space.intersect_ray(_query)
 		if hit.is_empty():
 			continue
@@ -417,7 +564,7 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 			w.normal = hit.normal
 			w.body = hit.collider as RigidBody3D
 	if not w.contact:
-		w.hub = move_toward(w.hub, -DROOP, dt * 2.5)
+		w.hub = move_toward(w.hub, -droop, dt * 2.5)
 		w.comp = w.hub
 		w.load_n = 0.0
 		return
@@ -425,13 +572,13 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 		w.normal = (w.normal + up).normalized()
 	w.surface = _surface(w.point)
 	var sp: Array = SURF[w.surface]
-	var bump := 0.0
+	var rise := 0.0
 	if w.body == null:
-		bump = _rough.get_noise_2d(w.point.x, w.point.z) * float(sp[2])
+		rise = _rough.get_noise_2d(w.point.x, w.point.z) * float(sp[2])
 		# Schlaglöcher auf der Piste
 		if w.surface <= WorldGen.Surf.EARTH:
 			var ph := _rough.get_noise_2d(w.point.x * 0.8 + 300.0, w.point.z * 0.8)
-			bump -= smoothstep(0.52, 0.72, ph) * 0.08
+			rise -= smoothstep(0.52, 0.72, ph) * 0.08
 	# Weicher Boden: durchdrehende Räder graben sich ein, Rollen befreit.
 	var soft: float = sp[3]
 	var tr: Array = _trial(w.point) if w.body == null else []
@@ -444,33 +591,39 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 			# Wer durchdreht, gräbt sich ein; wer rollt, kommt langsam wieder hoch
 			var spin := clampf((w.slip - 1.0) / 3.5, 0.0, 1.0)
 			w.dug = move_toward(w.dug, spin, dt * (0.9 if spin > w.dug else 0.25))
-			dig += w.bog * (float(k[2]) + float(k[3]) * w.dug)
+			dig += w.bog * float(spec.bog) * (float(k[2]) + float(k[3]) * w.dug)
 		else:
 			w.dug = 0.0
 		w.sink = move_toward(w.sink, dig, dt * (0.05 + 0.06 * w.bog if dig > w.sink else 0.09))
 	else:
 		w.sink = move_toward(w.sink, 0.0, dt * 0.4)
-	var target := best + bump - w.sink
+	var target := best + rise - w.sink
 	if not was:
 		w.hub = maxf(w.hub, minf(target, 0.0) - 0.04)
 	var prev := w.hub
 	# Der Reifen schluckt sehr kurze Stöße.
 	w.hub = lerpf(w.hub, target, 1.0 - exp(-dt / 0.016))
-	w.hub = maxf(w.hub, -DROOP)
+	w.hub = maxf(w.hub, -droop)
 	w.comp = w.hub
 	var vel := (w.hub - prev) / dt
-	var pre := BASE_MASS * 9.81 * 0.25 / SPRING
-	var f := SPRING * maxf(w.comp + pre, 0.0)
-	f += clampf(vel * (DAMP_BUMP if vel > 0.0 else DAMP_REBOUND), -DAMP_MAX, DAMP_MAX)
-	if w.comp > BUMP:
+	var spring: float = spec.spring[0 if w.front else 1]
+	# Ruhelage waagerecht: jede Achse trägt ihren Anteil nach dem Schwerpunkt
+	var share := 0.25
+	if spec.level:
+		var f_ := clampf((float(spec.axles[1]) - (spec.com as Vector3).z) / (float(spec.axles[1]) - float(spec.axles[0])), 0.2, 0.8)
+		share = 0.5 * (f_ if w.front else 1.0 - f_)
+	var pre := base_mass * 9.81 * share / spring
+	var f := spring * maxf(w.comp + pre, 0.0)
+	f += clampf(vel * (DAMP_BUMP if vel > 0.0 else DAMP_REBOUND), -DAMP_MAX, DAMP_MAX) * mk * float(spec.damp)
+	if w.comp > bump:
 		# Der Gummianschlag schluckt Energie, sonst wirft er den Wagen in die Luft
-		f += (w.comp - BUMP) * BUMP_STOP * (1.0 if vel > 0.0 else 0.25)
+		f += (w.comp - bump) * BUMP_STOP * mk * (1.0 if vel > 0.0 else 0.25)
 		if vel > 0.5 and _bottom_t <= 0.0 and _warm > 120:
 			_bottom_t = 0.15
 			bottomed.emit(clampf(vel / 3.0, 0.1, 1.0))
 		if vel > 1.2 and not rush:
 			_hurt((vel - 1.2) * 0.35)
-	w.load_n = clampf(f, 0.0, 38000.0)
+	w.load_n = clampf(f, 0.0, 38000.0 * mk)
 
 
 func _contact_frame(w: TruckWheel, com: Vector3, grip: float, dt: float) -> void:
@@ -483,7 +636,7 @@ func _contact_frame(w: TruckWheel, com: Vector3, grip: float, dt: float) -> void
 		v -= w.body.linear_velocity
 	w.vx = v.dot(w.fwd)
 	w.vy = v.dot(w.right)
-	w.mu = float(sp[0]) * grip * clampf(1.0 - LOAD_SENS * (w.load_n / WHEEL_LOAD - 1.0), 0.75, 1.12)
+	w.mu = float(sp[0]) * grip * float(spec.grip) * clampf(1.0 - LOAD_SENS * (w.load_n / (base_mass * 9.81 * 0.25) - 1.0), 0.75, 1.12)
 	if w.bog > 0.0:
 		# Fleckiger Boden: Selten stehen alle Räder zugleich gut, dafür sind die Sperren da
 		var k: Array = TRIAL[w.trial]
@@ -494,15 +647,15 @@ func _contact_frame(w: TruckWheel, com: Vector3, grip: float, dt: float) -> void
 		wet = maxf(wet, 1.0)
 	var drag := 0.0
 	if w.bog > 0.0:
-		drag = w.bog * (float(TRIAL[w.trial][5]) + float(TRIAL[w.trial][6]) * w.dug)
+		drag = w.bog * float(spec.bog) * (float(TRIAL[w.trial][5]) + float(TRIAL[w.trial][6]) * w.dug)
 	w.plow = w.load_n * drag
-	w.roll_res = w.load_n * (float(sp[1]) + w.sink * 0.9) * TruckWheel.R
+	w.roll_res = w.load_n * (float(sp[1]) + w.sink * 0.9) * w.r
 
 
 func _hurt(amount: float) -> void:
 	if _warm < 240 or amount <= 0.0:
 		return
-	condition = maxf(condition - amount * (0.55 if Game.has_upgrade("suspension") else 1.0), 0.0)
+	condition = maxf(condition - amount * float(spec.frail) * (0.55 if Game.has_upgrade("suspension") else 1.0), 0.0)
 
 
 func _feedback(dt: float) -> void:
@@ -511,15 +664,16 @@ func _feedback(dt: float) -> void:
 	_prev_v = linear_velocity
 	accel = accel.lerp(a, 1.0 - exp(-dt / 0.05))
 	_bottom_t -= dt
+	_push_offer(dt)
 	jolt = lerpf(jolt, absf(accel.dot(global_basis.y)), 1.0 - exp(-dt / 0.3)) if _warm > 120 else 0.0
 	shake = lerpf(shake, rattle_of(accel, global_basis.y), 1.0 - exp(-dt / 0.6)) if _warm > 120 else 0.0
 	odometer += linear_velocity.length() * dt
 	_use_m += linear_velocity.length() * dt
 	if _use_m > 150.0:
-		l_per_km = lerpf(l_per_km, clampf(_use_l / _use_m * 1000.0, 0.8, 5.0), 0.3)
+		l_per_km = lerpf(l_per_km, clampf(_use_l / _use_m * 1000.0, float(spec.use) * 0.5, float(spec.use) * 3.125), 0.3)
 		_use_l = 0.0
 		_use_m = 0.0
-	var over := global_basis.y.y < 0.35 or trailer != null and trailer.tipped()
+	var over := fallen or global_basis.y.y < 0.35 or trailer != null and trailer.tipped()
 	flipped_t = flipped_t + dt if over and speed_kmh() < 4.0 else 0.0
 
 
@@ -533,24 +687,28 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var imp := 0.0
 	for i in state.get_contact_count():
 		imp += state.get_contact_impulse(i).length()
-	if imp > 1500.0 and _warm > 240:
+	if imp > 1500.0 * mk and _warm > 240:
 		# Nach Tempoänderung statt Wucht: Rempler beim Rangieren sind billig
 		var dv := maxf(imp / mass - 1.0, 0.0)
 		_hurt(1.5 * pow(dv, 1.5) * (0.4 if rush else 1.0))
-		bumped.emit(clampf(imp / 6000.0, 0.1, 1.0))
+		bumped.emit(clampf(imp / (6000.0 * mk), 0.1, 1.0))
+		if bike and imp / mass > FALL and not fallen:
+			fallen = true
 
 
 func _process(dt: float) -> void:
 	for i in 4:
 		var w := wheels[i]
-		var p := w.pos + Vector3(0, clampf(w.comp, -DROOP, BUMP + 0.04), 0)
-		_vis[i].position = _vis[i].position.lerp(p, 1.0 - exp(-dt * 40.0))
-		_vis[i].rotation = Vector3(0, -w.steer, 0)
+		var y := clampf(w.comp, -droop, bump + 0.04)
+		if bike:
+			y = clampf((wheels[i - i % 2].comp + wheels[i - i % 2 + 1].comp) * 0.5, -droop, bump + 0.04)
+		_rise[i] = lerpf(_rise[i], y, 1.0 - exp(-dt * 40.0))
+		_vis[i].transform = model.wheel_pose(w.pos if not bike else Vector3(0, 0, w.pos.z), _rise[i], w.steer, w.front)
 		(_vis[i].get_child(0) as Node3D).rotation.x = -w.angle
-	_wheel_ring.rotation = Vector3(-0.45, 0, -steer * 7.0)
-	model.animate(_vis[0].position.y, _vis[1].position.y, _vis[2].position.y, _vis[3].position.y, global_basis.inverse() * accel, odometer)
-	model.set_dials(speed_kmh() / 140.0, dt_train.rpm() / 5000.0 if dt_train.running else 0.0, fuel / tank_size(), condition / 100.0, Game.clock)
-	model.set_lamps(lights, maxf(wheels[0].brake / BRAKE_FRONT, 0.0) if in_brake > 0.03 and not _reversing or in_gas > 0.03 and _reversing else 0.0, _reversing and in_brake > 0.03, DayCycle.is_dark())
+	model.turn(steer)
+	model.animate(_rise[0], _rise[1], _rise[2], _rise[3], global_basis.inverse() * accel, odometer)
+	model.set_dials(speed_kmh() / float(spec.dial), dt_train.rpm() / float(spec.rev_top) if dt_train.running else 0.0, fuel / tank_size(), condition / 100.0, Game.clock)
+	model.set_lamps(lights, maxf(wheels[0].brake / (BRAKE_FRONT * mk), 0.0) if in_brake > 0.03 and not _reversing or in_gas > 0.03 and _reversing else 0.0, _reversing and in_brake > 0.03, DayCycle.is_dark())
 	var v := speed_kmh()
 	if wade > 0.15:
 		washed = move_toward(washed, 1.0, dt * 0.6)
@@ -558,7 +716,7 @@ func _process(dt: float) -> void:
 	else:
 		washed = move_toward(washed, 0.0, dt * 0.04)
 		dirt = move_toward(dirt, 1.0, dt * v * 0.00010 * (1.0 if wheels[0].surface != WorldGen.Surf.MUD else 5.0))
-	TruckModel.set_dirt(dirt, washed)
+	VehicleModel.set_dirt(dirt, washed)
 	for l in _spots:
 		l.visible = lights
 
@@ -580,6 +738,8 @@ func reset_to(p: Vector3, yaw: float) -> void:
 		w.zx = 0.0
 		w.zy = 0.0
 		w.hub = -0.1
+	fallen = false
+	_lat = 0.0
 	if winch != null:
 		winch.detach()
 	reset_physics_interpolation()
@@ -616,24 +776,51 @@ func trailer_fits() -> bool:
 	return Trailer.pose_behind(self, [get_rid()]).free
 
 
-## Wildhüter auf Beifahrersitz und Rückbank
+## Alles an Bord: Ladung je Platz auf der Ladefläche, Leute als [Seed, Rolle] der Reihe nach
+func show_load(goods: Array, people: Array) -> void:
+	for c in load_node.get_children() + seat_node.get_children():
+		c.queue_free()
+	for i in mini(goods.size(), (spec.beds as Array).size()):
+		var n: Node3D
+		if goods[i] == "antelope":
+			var a := Models.animal("antelope")
+			a.scale = Vector3.ONE * 0.75
+			a.run_alone(7, true)
+			n = a
+		else:
+			n = Models.cargo(goods[i])
+			if bike:
+				n.scale = Vector3.ONE * 0.52
+		n.position = (spec.beds[i] as Vector3) - (spec.beds[0] as Vector3)
+		load_node.add_child(n)
+	for i in people.size():
+		_sit(i, int(people[i][0]), str(people[i][1]))
+
+
+func _sit(i: int, sd: int, role := "") -> void:
+	if i >= (spec.seats as Array).size():
+		return
+	var p: Node3D
+	if bike:
+		p = (model as BikeModel).passenger(sd, role)
+		p.position -= spec.seats[0]
+	else:
+		p = Models.bust(sd, role)
+		p.position = (spec.seats[i] as Vector3) - (spec.seats[0] as Vector3)
+	seat_node.add_child(p)
+
+
+## Wildhüter auf den ersten Plätzen
 func show_crew(n: int) -> void:
 	for i in n:
-		var p := Models.bust(3 + i * 4, "ranger")
-		p.position = Vector3(0, 0, 0) if i == 0 else Vector3(-0.05 - 0.75 * (i - 1), -0.03, 0.74)
-		seat_node.add_child(p)
+		_sit(i, 3 + i * 4, "ranger")
 
 
-## Reisegruppe: eine Person vorn, die anderen auf der Rückbank
-func show_guests(seeds: Array) -> void:
-	for i in seeds.size():
-		var p := Models.bust(int(seeds[i]))
-		p.position = Vector3.ZERO if i == 0 else Vector3(-0.05 - 0.75 * (i - 1), -0.03, 0.74)
-		seat_node.add_child(p)
-
-
-## Festgenommene sitzen hinten im Auto.
+## Festgenommene sitzen hinten im Auto, im Bus und Safariwagen auf den hinteren Bänken.
 func show_caught(i: int, sd: int) -> void:
+	if (spec.seats as Array).size() > 3:
+		_sit(2 + i, sd, "poacher")
+		return
 	var p := Person.new()
 	p.setup(sd, "poacher")
 	p.pose = "captive"
@@ -641,17 +828,3 @@ func show_caught(i: int, sd: int) -> void:
 	p.position = [Vector3(-0.36, -0.09, -0.28), Vector3(0.36, -0.09, -0.28), Vector3(0.0, -0.09, 0.42)][i % 3]
 	p.rotation.y = [-0.12, 0.12, 0.0][i % 3]
 	load_node.add_child(p)
-
-
-func show_cargo(kind: String, person_seed := -1, role := "") -> void:
-	for c in load_node.get_children() + seat_node.get_children():
-		c.queue_free()
-	if person_seed >= 0:
-		seat_node.add_child(Models.bust(person_seed, role))
-	if kind == "antelope":
-		var a := Models.animal("antelope")
-		a.scale = Vector3.ONE * 0.75
-		a.run_alone(7, true)
-		load_node.add_child(a)
-	elif kind != "":
-		load_node.add_child(Models.cargo(kind))

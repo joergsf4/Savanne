@@ -2,8 +2,9 @@ class_name TruckWheel
 extends RefCounted
 ## Zustand eines Rades: Federung, Reifenbürste, Drehzahl, Einsinken.
 
-const R := 0.40
+const R := 0.40              ## Geländewagen und Anhänger
 
+var r := R                   ## Halbmesser dieses Rades
 var pos := Vector3.ZERO      ## Radmitte in Ruhelage (lokal)
 var front := false
 var side := 1.0
@@ -46,7 +47,7 @@ func tyre(h: float) -> Vector2:
 		zy = 0.0
 		slip = 0.0
 		return Vector2.ZERO
-	var tread := omega * R
+	var tread := omega * r
 	var sx := tread - vx
 	var sy := -vy
 	var tr := absf(tread) * h

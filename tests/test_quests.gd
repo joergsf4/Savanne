@@ -32,13 +32,24 @@ func run() -> void:
 	var base := main.world.place_of_kind("village")
 	var a := OS.get_cmdline_user_args()
 	qm.factory.rng.seed = a[2].to_int() if a.size() > 2 else 11
+	# Viertes Argument: ein anderes Fahrzeug, dann werden Unmögliche nur gezählt
+	var barred: Array[String] = []
+	if a.size() > 3:
+		Game.cars[a[3]] = {}
+		main.truck.become(a[3])
+		main.truck.fuel = main.truck.tank_size()
 	for k in QuestFactory.KINDS:
-		if a.size() > 1 and not k in a[1].split(","):
+		if a.size() > 1 and not k in a[1].split(",") and a[1] != "alle":
 			continue
 		for v in ({"delivery": 5, "trailer": 5, "medicine": 4, "search": 1, "passenger": 2, "offroad": 8} as Dictionary).get(k, 3):
 			var q := qm.factory.make(k, base, v)
 			if q == null:
 				runner.check(false, "%s/%d lässt sich nicht erzeugen" % [k, v])
+				continue
+			var no := qm.why_not(q)
+			if no != "":
+				barred.append("%s/%d" % [k, v])
+				runner.check(a.size() > 3 and a[3] != "gelaende" and no.begins_with("Geht mit dem"), "%s/%d gesperrt: %s" % [k, v, no])
 				continue
 			var m0 := Game.money
 			qm.start(q)
@@ -50,6 +61,7 @@ func run() -> void:
 				await _solve(q)
 				if q.idx == i:
 					stuck += 1
+					print("      hängt: %.1f m vom Ziel, %.1f km/h, Hinweis %s" % [WorldGen.flat_dist(main.truck.global_position, qm.target_pos(q)), main.truck.speed_kmh(), q.prompt])
 				elif not saved and q.idx > 0 and q.idx < q.steps.size():
 					saved = true
 					Game.save_game("user://test_%d.dat" % OS.get_process_id())
@@ -64,6 +76,10 @@ func run() -> void:
 			for n in get_tree().get_nodes_in_group("leftover"):
 				n.queue_free()
 			await tick(3)
+	if a.size() > 3:
+		print("   gesperrt: ", barred)
+		Game.playing = false
+		return
 	# Laden mitten im Auftrag über den vollständigen Weg
 	qm.start(qm.factory.make("winch", base, 0))
 	var title := qm.active.title
@@ -87,6 +103,8 @@ func run() -> void:
 		_boards(base)
 	if (a.size() < 2 or "kombi" in a[1]):
 		await _combo(base)
+	if (a.size() < 2 or "garage" in a[1]):
+		await _garage(base)
 	if (a.size() < 2 or "scheu" in a[1]):
 		await _shy(base)
 	if (a.size() < 2 or "schule" in a[1]):
@@ -780,7 +798,7 @@ func _solve(q: Quest) -> void:
 					if t.trailer_fits():
 						break
 			else:
-				await put(p + Vector3(5 if s.t == "act" else 48, 0, 3))
+				await put(p + Vector3(4 if s.t == "act" else 48, 0, 2.5))
 			press("interact")
 			await tick(int(120 * (float(s.get("dur", 0.0)) + 0.4)))
 			press("interact", false)
@@ -924,3 +942,130 @@ func _herd(q: Quest, s: Dictionary) -> void:
 		if q.step() != s:
 			print("      Herde nach %d s am Ziel" % (i / 120))
 			break
+
+
+## Kaufen, wechseln, zwei gleiche Aufträge, Zuschlag, alte und neue Spielstände
+func _garage(base: Dictionary) -> void:
+	var qm := Game.quests
+	var t := main.truck
+	qm.salts = {"intro": 3}
+	Game.done_count = 5
+	Game.upgrades = []
+	Game.money = 0
+	Game.rep = 0
+	var f := "user://test_%d.dat" % OS.get_process_id()
+	runner.check(Game.cars.keys() == ["gelaende"] and not Game.buy_car("pickup") and not Game.switch_car("pickup"), "Ohne Münzen kein Kauf, ohne Kauf kein Wechsel")
+	Game.money = 20000
+	runner.check(not Game.buy_car("berge"), "Zu wenig Ansehen, kein Bergetruck")
+	Game.rep = 60
+	var cost := 0
+	for k in Garage.ORDER.slice(1):
+		cost += int(Garage.spec(k).cost)
+		runner.check(Game.buy_car(k), "%s gekauft" % Garage.spec(k).name)
+	runner.check(Game.money == 20000 - cost and not Game.buy_car("bus"), "Preise stimmen, nichts wird doppelt gekauft")
+	t.fuel = 11.0
+	t.condition = 44.0
+	t.odometer = 5000.0
+	await put(main.world.place_of_kind("village").pos)
+	for k in Garage.ORDER.slice(1) + ["gelaende"]:
+		var p := t.global_position
+		runner.check(Game.switch_car(k) and t.kind == k, "Umsteigen: %s" % k)
+		if k != "gelaende":
+			runner.check(is_equal_approx(t.fuel, t.tank_size()) and t.condition == 100.0, "   vollgetankt und heil")
+		await tick(200)
+		runner.check(t.global_position.distance_to(p) < 2.0 and t.global_basis.y.y > 0.95 and not t.fallen, "   steht nach dem Wechsel ruhig (%.2f m)" % t.global_position.distance_to(p))
+	runner.check(absf(t.fuel - 11.0) < 0.1 and absf(t.condition - 44.0) < 2.0, "Der Geländewagen hat noch Tank %.1f und Zustand %.0f" % [t.fuel, t.condition])
+
+	# Zwei gleiche Aufträge
+	for c: Array in [["pickup", "delivery", 2], ["bus", "passenger", 2], ["motorrad", "passenger", 1], ["gelaende", "delivery", 1], ["safari", "passenger", 1]]:
+		Game.switch_car(c[0])
+		for i in 3:
+			var q := qm.factory.make(c[1], base, i % 2)
+			q.title += str(i)
+			var no := qm.why_not(q)
+			runner.check((no == "") == (i < int(c[2])), "%s, %s Nr. %d: %s" % [c[0], c[1], i + 1, no if no != "" else "passt"])
+			if no == "":
+				qm.start(q)
+				q.idx = 0
+				qm._advance(q)
+		runner.check(t.load_node.get_child_count() + t.seat_node.get_child_count() >= int(c[2]), "   an Bord zu sehen: %d Ladung, %d Leute" % [t.load_node.get_child_count(), t.seat_node.get_child_count()])
+		runner.check(qm.why_stay("berge") != "" and not Game.switch_car("berge"), "   beladen kein Wechsel: %s" % qm.why_stay("berge"))
+		if c[0] == "pickup":
+			Game.save_game(f)
+		while qm.active != null:
+			qm.abandon()
+	Game.switch_car("motorrad")
+	qm.start(qm.factory.make("passenger", base, 1))
+	runner.check(qm.why_not(qm.factory.make("breakdown", base, 0)) != "", "Motorrad: Mitfahrer oder Gepäck, nicht beides")
+	qm.abandon()
+
+	# Zuschlag und Zielzeit wandern mit, unmögliche Wechsel sind gesperrt
+	var d := qm.factory.make("delivery", base, 0)
+	var plain := d.reward
+	Game.switch_car("gelaende")
+	qm.start(d)
+	runner.check(d.reward == plain, "Geländewagen ohne Zuschlag: %d" % d.reward)
+	Game.switch_car("pickup")
+	runner.check(absi(d.reward - int(plain * 1.25)) <= 1, "Pickup 25 %% mehr: %d" % d.reward)
+	runner.check(qm.why_stay("motorrad") != "" and qm.why_stay("safari") != "", "Laufender Auftrag sperrt den Wechsel: %s" % qm.why_stay("motorrad"))
+	Game.upgrades = ["rack"]
+	runner.check(is_equal_approx(qm.pay_factor(d, "pickup"), 1.25) and is_equal_approx(qm.pay_factor(d, "gelaende"), 1.25) and is_equal_approx(qm.pay_factor(d, "safari"), 1.0), "Dachträger zählt nicht zusätzlich")
+	qm.abandon()
+	var one := Garage.ORDER.all(func(k: String) -> bool: return k == "gelaende" or not (Garage.spec(k).best as Array).is_empty())
+	runner.check(one, "Jedes gekaufte Fahrzeug hat seine Aufgabe")
+	for i in 40:
+		qm.factory.rng.seed = i
+		for k in QuestFactory.KINDS:
+			var q := qm.factory.make(k, base)
+			if q != null and Garage.cant("gelaende", q) != "":
+				runner.check(false, "Geländewagen kann %s nicht: %s" % [q.title, Garage.cant("gelaende", q)])
+	Game.switch_car("bus")
+	var heard := 0
+	for i in 60:
+		qm._next_radio = 0.0
+		qm.radio = null
+		qm._radio(0.01)
+		if qm.radio != null:
+			heard += 1
+			if Garage.cant("bus", qm.radio) != "":
+				runner.check(false, "Notruf, den der Bus nicht kann: %s" % qm.radio.title)
+	qm.radio = null
+	qm._next_radio = 1e9
+	runner.check(heard > 30, "Notrufe nur für Mögliches (%d von 60)" % heard)
+
+	# Laden mitten im Auftrag mit zwei Lieferungen, dann ein Spielstand von früher
+	var s := Game.read_save(f)
+	runner.check(s.car == "pickup" and Game.cars.size() == 6, "Spielstand kennt Fahrzeug und Fuhrpark")
+	t.become(s.car)
+	qm.restore(s.quest)
+	await tick(10)
+	runner.check(qm.running.size() == 2 and t.load_node.get_child_count() == 2 and t.extra_mass > 300.0, "Zwei Lieferungen wieder auf der Pritsche (%.0f kg)" % t.extra_mass)
+	while qm.active != null:
+		qm.abandon()
+	s.erase("car")
+	s.erase("cars")
+	var file := FileAccess.open(f, FileAccess.WRITE)
+	file.store_var(s)
+	file.close()
+	s = Game.read_save(f)
+	runner.check(Game.cars.keys() == ["gelaende"] and not s.is_empty() and s.get("car", "gelaende") == "gelaende", "Spielstand von früher: nur der Geländewagen")
+	DirAccess.remove_absolute(f)
+	Game.upgrades = []
+
+	# Ohne Winde: Hinweis und Schieben über die Taste
+	for k: String in ["bus", "motorrad"]:
+		t.become(k)
+		t.fuel = 0.0
+		await put(base.pos + Vector3(0, 0, 5))
+		t.in_hand = 0.0
+		await tick(30)
+		main.hud.place_prompt = ""
+		runner.check(t.can_push, "%s: Schieben wird angeboten" % k)
+		var from := t.global_position
+		press("interact")
+		for i in 360:
+			main._push()
+			await tick()
+		press("interact", false)
+		main._push()
+		runner.check(t.pushing == 0.0 and WorldGen.flat_dist(from, t.global_position) > 1.0, "   geschoben: %.1f m in 3 s" % WorldGen.flat_dist(from, t.global_position))

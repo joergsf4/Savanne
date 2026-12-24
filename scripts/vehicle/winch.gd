@@ -59,11 +59,11 @@ func _ready() -> void:
 
 
 func max_force() -> float:
-	return 42000.0 if Game.has_upgrade("winch") else 27000.0
+	return float(truck.spec.winch[1 if Game.has_upgrade("winch") else 0])
 
 
 func origin() -> Vector3:
-	return truck.global_transform * Vector3(0, 0.36, -2.36)
+	return truck.global_transform * (truck.spec.winch_at as Vector3)
 
 
 func anchor() -> Vector3:
@@ -118,7 +118,9 @@ func detach() -> void:
 
 
 func toggle() -> void:
-	if attached:
+	if not truck.has_winch():
+		Game.toast("%s hat keine Winde" % truck.spec.name)
+	elif attached:
 		detach()
 		Game.toast("Seil eingeholt")
 	elif candidate.is_empty():
@@ -138,7 +140,7 @@ func _physics_process(dt: float) -> void:
 		_t -= dt
 		if _t <= 0.0:
 			_t = 0.2
-			candidate = find_candidate() if truck.speed_kmh() < 8.0 else {}
+			candidate = find_candidate() if truck.has_winch() and truck.speed_kmh() < 8.0 else {}
 		return
 	if target_body != null and not is_instance_valid(target_body):
 		detach()
@@ -181,7 +183,7 @@ func _process(dt: float) -> void:
 		for s in _seg:
 			s.visible = false
 		return
-	var a: Vector3 = truck.get_global_transform_interpolated() * Vector3(0, 0.36, -2.36)
+	var a: Vector3 = truck.get_global_transform_interpolated() * (truck.spec.winch_at as Vector3)
 	var b := local_point
 	if target_body != null and is_instance_valid(target_body):
 		b = target_body.get_global_transform_interpolated() * local_point

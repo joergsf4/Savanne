@@ -81,7 +81,7 @@ func run() -> void:
 		await grab("auto_hinten")
 	if want("rack"):
 		var t := main.truck.global_transform
-		var rack := TruckModel.rack()
+		var rack := VehicleModel.rack()
 		main.truck.add_child(rack)
 		free_cam(t * Vector3(-3.8, 2.4, 4.4), t * Vector3(0, 0.8, 0))
 		await grab("rack")
@@ -637,6 +637,8 @@ func run() -> void:
 		main._close_overlay()
 	if want("duo"):
 		await _duo(w)
+	if want("flotte") or want("fahrzeuge"):
+		await _flotte(w)
 	if want("technik"):
 		await _technik(w)
 	Game.playing = false
@@ -740,3 +742,65 @@ func _duo(w: WorldGen) -> void:
 		free_cam(w.ground(o.x, o.z) + Vector3(0, 0.75, 0), p + Vector3(0, 0.35, 0))
 		await grab("duo_%d" % i)
 		await get_tree().create_timer(0.25).timeout
+
+
+## Kaufseite und jedes Fahrzeug: außen, unterwegs, Haube, Fahrersicht, beladen, bei Nacht
+func _flotte(w: WorldGen) -> void:
+	var hud: Hud = main.hud
+	var t := main.truck
+	Game.money = 2100
+	Game.rep = 28
+	Game.cars["motorrad"] = {}
+	hud._banner = {}
+	hud._toasts.clear()
+	var garage := w.place_of_kind("garage")
+	if want("fahrzeuge"):
+		main.open_place(garage)
+		var pm := main._overlay as PlaceMenu
+		await grab("fz_ort")
+		pm._parts()
+		await grab("fz_umbauten")
+		pm._cars()
+		var page: CarPage = pm.find_children("*", "CarPage", true, false)[0]
+		for k in Garage.ORDER:
+			page.show_car(k)
+			await grab("fz_%s" % k)
+		main._close_overlay()
+		main.open_pause()
+		(main._overlay as GameMenu)._cars()
+		await grab("fz_nachschlagen")
+		main._close_overlay()
+	if not want("flotte"):
+		return
+	var st := main._start_pose(w.places[0])
+	for k in Garage.ORDER.slice(1):
+		Game.clock = 9.0
+		t.become(k)
+		t.fuel = t.tank_size()
+		Game.car_changed.emit()
+		await at(st.origin, st.basis.get_euler().y)
+		t.show_load([["water", "medbox", "medbox", "crate", "crate"][Garage.ORDER.find(k) - 1]] + (["crate"] if k == "pickup" else []) if k != "motorrad" else [], [[7, ""], [12, ""], [31, "doctor"], [44, ""], [52, ""], [63, ""]].slice(0, (t.spec.seats as Array).size()))
+		hud._banner = {}
+		hud._toasts.clear()
+		main.cam.mode = 0
+		main.cam.make_current()
+		main.cam.snap()
+		await grab("fl_%s_1" % k)
+		var g := t.global_transform
+		free_cam(g * Vector3(-3.6, 1.6, -5.0), g * Vector3(0, 0.6, 0))
+		await grab("fl_%s_2" % k)
+		free_cam(g * Vector3(3.8, 2.4, 4.8), g * Vector3(0, 0.6, 0))
+		await grab("fl_%s_3" % k)
+		free_cam(g * Vector3(-3.4, 0.25, -1.0), g * Vector3(0, 0.1, 0))
+		await grab("fl_%s_7" % k)
+		main.cam.make_current()
+		main.cam.mode = 1
+		await grab("fl_%s_4" % k)
+		main.cam.mode = 2
+		await grab("fl_%s_5" % k)
+		main.cam.mode = 0
+		Game.clock = 20.8
+		t.lights = true
+		free_cam(g * Vector3(-3.6, 1.6, -5.0), g * Vector3(0, 0.6, 0))
+		await grab("fl_%s_6" % k)
+		t.lights = false

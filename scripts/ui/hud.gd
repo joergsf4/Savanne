@@ -8,6 +8,7 @@ var cam: ChaseCamera
 var quests: QuestManager
 var radio: CarRadio
 var place_prompt := ""
+var push_prompt := ""
 var zones: Array[Array] = []            ## antippbare Flächen: [Rect2, Aktion]
 var _toasts: Array[Dictionary] = []
 var _font: Font
@@ -122,16 +123,22 @@ func _unzoom() -> void:
 func _status() -> void:
 	_zoom(Vector2(20, 20) * (1.0 - Game.text_scale))
 	var h := int(Game.clock)
-	_box(Rect2(20, 20, 210, 62))
+	_box(Rect2(20, 20, 250, 62))
+	UiKit.draw_car(self, Vector2(236, 41), 32.0, truck.kind, Color(1, 1, 1, 0.8))
 	_txt(Vector2(34, 46), "Tag %d  %02d:%02d" % [Game.day, h, int((Game.clock - h) * 60.0)], 18)
 	_txt(Vector2(34, 72), "%d Münzen" % Game.money, 18, UiKit.GOLD)
-	_txt(Vector2(34, 72), "Ansehen %d" % Game.rep, 14, Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_RIGHT, 182)
+	_txt(Vector2(34, 72), "Ansehen %d" % Game.rep, 14, Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_RIGHT, 222)
 	_unzoom()
+
+
+## Weicht der Antrieb vom Üblichen dieses Fahrzeugs ab?
+func _odd_mode() -> bool:
+	return truck.dt_train.mode != int(truck.spec.mode)
 
 
 func _strip_w() -> float:
 	var d := truck.dt_train
-	return 300.0 if truck.winch.attached or d.mode != Drivetrain.Mode.H4 or d.lock > 0 else 244.0
+	return 300.0 if truck.winch.attached or _odd_mode() or d.lock > 0 else 244.0
 
 
 ## Fläche der schmalen Fahranzeige unten in der Mitte, zwischen Lenkrad und Pedalen
@@ -154,7 +161,7 @@ func _strip() -> void:
 	_txt(Vector2(112, 31), d.gear_name(), 22, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 24)
 	# Was vom Üblichen abweicht
 	var chips: Array[String] = []
-	if d.mode != Drivetrain.Mode.H4:
+	if _odd_mode():
 		chips.append(d.mode_name())
 	if d.lock > 0:
 		chips.append(["", "M", "M+H"][d.lock])
@@ -369,7 +376,10 @@ func _prompts() -> void:
 	var p := ""
 	var act := ""
 	if truck.flipped_t > 1.5:
-		p = ("%s Auto aufrichten" % Game.glyph("interact")).strip_edges()
+		p = ("%s %s aufrichten" % [Game.glyph("interact"), "Motorrad" if truck.bike else "Auto"]).strip_edges()
+		act = "interact"
+	elif push_prompt != "":
+		p = push_prompt
 		act = "interact"
 	elif quests.prompt != "":
 		p = quests.prompt

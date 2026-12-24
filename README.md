@@ -31,6 +31,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 ## Spielen
 
 - An jedem Ort steht ein Schwarzes Brett. Im Ort anhalten und **A** drücken: Aufträge, Tanken, an Werkstatt und Rangerstation auch Reparatur. Umbauten gibt es in der Werkstatt.
+- Fahrzeuge: In der Werkstatt lassen sich fünf weitere kaufen, gewechselt wird kostenlos in jedem Ort, solange nichts an Bord ist. Keines ist rundum besser. Im passenden Fahrzeug bringt ein Auftrag 25 % mehr Lohn, am Brett steht, welches ideal ist. Was ein Fahrzeug nicht kann, ist mit Begründung gesperrt; der Geländewagen kann alles. Jedes hat eigenen Tank und Zustand, Umbauten gelten für alle.
 - Die ersten drei Aufträge sind zum Üben: Wasser liefern, einen Baumstamm mit der Winde wegziehen, einen Heuanhänger bringen. Danach wechselt der Aushang jeden Tag.
 - Aufträge kombinieren: Bis zu drei laufen zugleich, solange der Platz reicht. Es gibt einmal Fahrgäste, einmal Ladefläche und einmal Anhänger; zwei Aufträge mit Fahrgästen gehen also nicht zusammen. Am Brett hängt oft etwas mit demselben Ziel. Wer kombiniert fährt, bekommt 15 % Zuschlag. Der Einsatz mit den Wildhütern braucht das leere Auto. **Q** (oder die Zeile im HUD antippen) wechselt das Ziel, im Tagebuch geht es auch.
 - Fotosafari: Touristen zu zwei oder drei Tierplätzen fahren. Die Anzeige sagt, wie nah es sein muss und wie schnell es höchstens sein darf. Im Stand wird fotografiert, von nahem gibt es mehr Lohn. Laufen die Tiere weg, sinkt die Laune der Gäste; dann abwarten und leiser wiederkommen.
@@ -78,6 +79,17 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 | Nächstes Ziel (bei mehreren Aufträgen) | Tagebuch | Q oder Tab |
 | Karte / Pause | View / Menu | M / Esc |
 
+| Fahrzeug | Preis, ab Ansehen | Stark | Schwach |
+|---|---|---|---|
+| Geländewagen | von Anfang an | kann alles ordentlich | nirgends der Beste |
+| Motorrad | 900, 10 | schnell, sparsam, Medizin und leichte Fracht | ein Mitfahrer oder 100 kg, keine Winde, kein Anhänger, kann umfallen |
+| Safariwagen | 1400, 20 | Tiere bleiben ruhiger, sechs Gäste | hoher Schwerpunkt, 150 kg Ladung |
+| Pickup | 1600, 25 | zwei Lieferungen zugleich, zieht Anhänger ruhig | nur ein Mitfahrer, unbeladen leichtes Heck |
+| Kleinbus | 1800, 30 | zwei Fahrgast-Aufträge zugleich, weiche Federung | nur Heckantrieb, keine Winde, kein Anhänger |
+| Bergetruck | 3000, 45 | Winde mit 6 t, große Räder für Morast und Wasser | langsam, durstig, ein Mitfahrer |
+
+Wer ohne Winde festsitzt (Motorrad, Kleinbus), hält **A** und schiebt, mit der Bremse rückwärts. Das geht auch mit leerem Tank.
+
 ## Aufbau
 
 | Ordner | Inhalt |
@@ -91,9 +103,9 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 | `scripts/ui` | HUD, Karte, Menüs |
 | `shaders` | Boden, Pflanzen, Himmel, Wasser, Autolack |
 
-Das Automodell steht in `scripts/art/truck_model.gd`. Die Lichtstimmung je Uhrzeit steuert die Tabelle `KEYS` in `scripts/world/day_cycle.gd`. Die Bildrate ist auf 60 begrenzt (`run/max_fps` in `project.godot`).
+Alle Werte der Fahrzeuge stehen in der Tabelle `scripts/vehicle/garage.gd`. Die Modelle liegen in `scripts/art/` (`truck_model.gd`, `bike_model.gd`, `safari_model.gd`, `pickup_model.gd`, `bus_model.gd`, `recovery_model.gd`), gemeinsame Bausteine in `vehicle_model.gd`. `Truck.become(art)` tauscht das Fahrzeug aus. Die Lichtstimmung je Uhrzeit steuert die Tabelle `KEYS` in `scripts/world/day_cycle.gd`. Die Bildrate ist auf 60 begrenzt (`run/max_fps` in `project.godot`).
 
-Das Fahrgefühl lässt sich über die Konstanten oben in `scripts/vehicle/truck.gd` abstimmen, der Untergrund über die Tabelle `SURF`, die Schlüsselstellen über `TRIAL` (gesucht werden sie in `scripts/world/trials.gd`), Motor und Getriebe in `drivetrain.gd`.
+Das Fahrgefühl lässt sich über `garage.gd` und die Konstanten oben in `scripts/vehicle/truck.gd` abstimmen, der Untergrund über die Tabelle `SURF`, die Schlüsselstellen über `TRIAL` (gesucht werden sie in `scripts/world/trials.gd`), Motor und Getriebe in `drivetrain.gd`. Die Balance des Motorrads steht in `_balance()`. `-- fahrzeuge <Art>` misst ein Fahrzeug auf Testflächen, `-- piste <Art>` fährt es durch die echte Welt.
 
 Menschen entstehen in `scripts/art/folk.gd` (Körper, Kleidung, Werkzeug), `scripts/art/faces.gd` (Köpfe, Gesichter, Frisuren) und `scripts/actors/figure.gd` (Bewegung), der Tagesablauf der Orte in `scripts/actors/village_life.gd`. `-- menschen out/menschen` fotografiert sie wie die Tiere, `-- gesicht <Ordner>` die Gesichter und `-- bewegung film <Ordner> <Name>` Bildfolgen der Bewegungen.
 

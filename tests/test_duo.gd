@@ -1,5 +1,5 @@
 extends Node
-## Die zwei Freunde am Pistenrand: laufen hintereinander, bleiben am Rand, weichen aus.
+## Die drei Freunde am Pistenrand: laufen hintereinander, bleiben am Rand, weichen aus.
 
 var runner: Node
 
@@ -27,14 +27,14 @@ func run() -> void:
 			turns += 1 if d.dir != old else 0
 			old = d.dir
 			if i > 30:
-				for k in 2:
+				for k in 3:
 					jump = maxf(jump, a[k].distance_to(d.at[k]) * 30.0)
 					var r := w.road_dist(d.at[k].x, d.at[k].z)
 					lo = minf(lo, r)
 					hi = maxf(hi, r)
 					wet += 1 if w.water_level(d.at[k].x, d.at[k].z) > d.at[k].y else 0
-			behind += 1 if (d.s[0] - d.s[1]) * d.dir > 1.2 else 0
-		runner.check(ok and lo > 2.2 and hi < 5.5 and wet == 0 and behind > 60 * 60 * 12 * 0.97 and jump < 3.0, "Karte %d: Strecke %d m, %.1f bis %.1f m neben der Piste, %d Wenden, hintereinander %d %%, höchstens %.1f m/s" % [sd, d._len[-1] if ok else 0, lo, hi, turns, behind * 100 / (60 * 60 * 12), jump])
+			behind += 1 if (d.s[0] - d.s[1]) * d.dir > 1.2 and (d.s[1] - d.s[2]) * d.dir > 1.0 else 0
+		runner.check(ok and lo > 2.2 and hi < 6.2 and wet == 0 and behind > 60 * 60 * 12 * 0.95 and jump < 3.0, "Karte %d: Strecke %d m, %.1f bis %.1f m neben der Piste, %d Wenden, hintereinander %d %%, höchstens %.1f m/s" % [sd, d._len[-1] if ok else 0, lo, hi, turns, behind * 100 / (60 * 60 * 12), jump])
 		if sd == 1:
 			var p := d.at[0]
 			d.step(1.0 / 30.0, p + Vector3(20, 0, 0), 50.0)

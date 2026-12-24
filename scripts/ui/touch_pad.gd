@@ -70,9 +70,16 @@ func pedal(role: String) -> Rect2:
 func buttons() -> Dictionary:
 	var d := {}
 	var rows: Array = TOP + TOOLS if open > 0.0 else TOP
+	var none: Array[String] = []
+	if int(truck.spec.locks) == 0:
+		none.append("locks")
+	if (truck.spec.modes as Array).size() < 2:
+		none.append("drive_mode")
 	for row in rows.size():
 		var x := size.x - 20.0 - BTN
 		for id: String in rows[row]:
+			if id in none:
+				continue
 			d[id] = Rect2(x, 18.0 + row * (BTN + GAP), BTN, BTN)
 			x -= BTN + GAP
 	if open <= 0.0:
@@ -91,7 +98,7 @@ func hints() -> Array[String]:
 	var l: Array[String] = []
 	if truck.winch.attached or not truck.winch.candidate.is_empty():
 		l.append("winch")
-	if _help > 0.0 and not truck.winch.attached:
+	if _help > 0.0 and not truck.winch.attached and int(truck.spec.locks) > 0:
 		if truck.dt_train.mode != Drivetrain.Mode.L4:
 			l.append("drive_mode")
 		elif truck.dt_train.lock < 2:
@@ -101,7 +108,7 @@ func hints() -> Array[String]:
 		var s := Game.quests.active.step()
 		if s.has("mode") and truck.dt_train.mode != int(s.mode):
 			l.append("drive_mode")
-		elif s.has("lock") and (truck.dt_train.lock < int(s.lock) or int(s.lock) == 0 and truck.dt_train.lock > 0):
+		elif s.has("lock") and int(truck.spec.locks) > 0 and (truck.dt_train.lock < int(s.lock) or int(s.lock) == 0 and truck.dt_train.lock > 0):
 			l.append("locks")
 	if not truck.lights and (Game.clock < 6.0 or Game.clock > 18.5):
 		l.append("lights")

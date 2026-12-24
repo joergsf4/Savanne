@@ -134,6 +134,38 @@ static func draw_pump(ci: CanvasItem, c: Vector2, h: float, col: Color) -> void:
 	ci.draw_polyline(PackedVector2Array([o + Vector2(h * 0.55, 0), o + Vector2(h * 0.82, 0.05 * h), o + Vector2(h * 0.86, h * 0.48), o + Vector2(h * 1.12, h * 0.48), o + Vector2(h * 1.14, -h * 0.42), o + Vector2(h * 0.82, -h * 0.78)]), col, maxf(h * 0.15, 1.2), true)
 
 
+## Kleines Bild des Fahrzeugs von der Seite
+static func draw_car(ci: CanvasItem, c: Vector2, w: float, kind: String, col: Color) -> void:
+	# Seitenansicht, Front links; Punkte in Anteilen der Breite
+	var body: Array = {
+		"gelaende": [-.5, .1, -.5, -.06, -.22, -.08, -.14, -.28, .46, -.28, .5, .1],
+		"motorrad": [-.26, -.10, -.12, -.20, .06, -.10, .34, -.12, .36, -.04, .10, .08, -.10, .10],
+		"safari": [-.5, .1, -.5, -.05, -.22, -.07, -.2, -.02, .5, -.02, .5, .1],
+		"pickup": [-.5, .1, -.5, -.06, -.24, -.08, -.16, -.28, .06, -.28, .08, -.06, .5, -.06, .5, .1],
+		"bus": [-.5, .1, -.5, -.08, -.42, -.32, .5, -.32, .5, .1],
+		"berge": [-.5, .1, -.5, -.36, -.16, -.36, -.14, -.02, .5, -.02, .5, .1],
+	}.get(kind, [])
+	var pts := PackedVector2Array()
+	for i in range(0, body.size(), 2):
+		pts.append(c + Vector2(body[i], body[i + 1]) * w)
+	ci.draw_colored_polygon(pts, col)
+	var line := maxf(w * 0.05, 1.5)
+	match kind:
+		"safari":
+			ci.draw_line(c + Vector2(-.2, -.30) * w, c + Vector2(.5, -.30) * w, col, line * 1.4, true)
+			for x: float in [-.18, .16, .47]:
+				ci.draw_line(c + Vector2(x, -.30) * w, c + Vector2(x, 0) * w, col, line, true)
+		"berge":
+			ci.draw_line(c + Vector2(-.04, 0) * w, c + Vector2(.46, -.36) * w, col, line * 1.5, true)
+		"motorrad":
+			ci.draw_line(c + Vector2(-.36, .14) * w, c + Vector2(-.2, -.30) * w, col, line, true)
+	for x: float in ([-.36, .32] if kind == "motorrad" else [-.30, .30]):
+		if kind == "motorrad":
+			ci.draw_arc(c + Vector2(x, .14) * w, w * 0.15, 0, TAU, 18, col, line, true)
+		else:
+			ci.draw_circle(c + Vector2(x, .12) * w, w * (0.14 if kind == "berge" else 0.11), col, true, -1.0, true)
+
+
 ## Stern: golden gefüllt oder nur als blasser Umriss
 static func draw_star(ci: CanvasItem, c: Vector2, r: float, full: bool, a := 1.0, off := Color(0.45, 0.36, 0.26, 0.35)) -> void:
 	var p := PackedVector2Array()

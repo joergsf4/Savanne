@@ -20,13 +20,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
-	speed.top = 140.0
-	speed.majors = 7
-	speed.labels = ["0", "20", "40", "60", "80", "100", "120", "140"]
+	_scales()
+	Game.car_changed.connect(_scales)
 	speed.caption = "km/h"
-	rev.top = 5000.0
-	rev.majors = 5
-	rev.labels = ["0", "1", "2", "3", "4", "5"]
 	rev.red_a = 0.8
 	rev.red_b = 1.0
 	rev.caption = "x1000/min"
@@ -42,8 +38,6 @@ func _ready() -> void:
 	state.minors = 2
 	state.red_b = 0.35
 	state.icon = "wrench"
-	rope.top = 5.0
-	rope.majors = 5
 	rope.minors = 2
 	rope.caption = "Seilzug"
 	rope.caption_y = -0.30
@@ -61,6 +55,24 @@ func _ready() -> void:
 	_at(_lamps, Vector2(-278, -194))
 	_lamps.draw.connect(_draw_lamps)
 	_update(1.0)
+
+
+## Skalen des gefahrenen Fahrzeugs
+func _scales() -> void:
+	var s: Dictionary = truck.spec if truck != null else Garage.spec("gelaende")
+	speed.top = s.dial
+	speed.majors = int(speed.top / 20.0)
+	speed.labels.assign(range(speed.majors + 1).map(func(i: int) -> String: return str(i * 20)))
+	var step := 2 if float(s.rev_top) > 6000.0 else 1
+	rev.top = s.rev_top
+	rev.majors = int(rev.top / 1000.0) / step
+	rev.labels.assign(range(rev.majors + 1).map(func(i: int) -> String: return str(i * step)))
+	rope.top = 8.0 if float(s.winch[1]) > 50000.0 else 5.0
+	rope.majors = 4 if rope.top > 5.0 else 5
+	rope.red_a = 0.0
+	_lamp_state = []
+	for g: Gauge in [speed, rev, rope]:
+		g.queue_redraw()
 
 
 func _at(c: Control, p: Vector2) -> void:
@@ -97,7 +109,7 @@ func _update(k: float) -> void:
 	rope.visible = w.attached
 	if w.attached:
 		var t := w.shown / 9810.0
-		var m := w.max_force() / 9810.0
+		var m := w.max_force() / 9810.0 / rope.top * 5.0
 		if absf(rope.red_a - m * 0.17) > 0.001:
 			rope.red_a = m * 0.17
 			rope.red_b = 1.0
@@ -108,7 +120,7 @@ func _update(k: float) -> void:
 		rope.value = 0.0
 	for g: Gauge in [speed, rev, fuel, state, rope]:
 		g.lit = truck.lights
-	var ls := [d.mode_name(), d.mode != Drivetrain.Mode.H2, d.lock, truck.lights, truck.in_hand > 0.1]
+	var ls := [d.mode_name(), d.mode != Drivetrain.Mode.H2, d.lock, truck.lights, truck.in_hand > 0.1, int(truck.spec.locks)]
 	if ls != _lamp_state:
 		_lamp_state = ls
 		_lamps.queue_redraw()
@@ -124,6 +136,8 @@ func _draw_lamps() -> void:
 		["P", _lamp_state[4], Color(1.0, 0.36, 0.24)],
 	]
 	for i in l.size():
+		if i in [1, 2] and int(_lamp_state[5]) == 0:
+			continue
 		var c := Vector2((i - 2) * 33.0, 0)
 		var on: bool = l[i][1]
 		var col: Color = l[i][2] if on else Color(CREAM, 0.38)

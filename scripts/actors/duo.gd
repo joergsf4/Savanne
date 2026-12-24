@@ -1,24 +1,25 @@
 class_name Duo
 extends Node3D
-## Zwei ungleiche Freunde: ein Erdmännchen marschiert am Pistenrand, ein Warzenschwein trottet hinterher.
+## Ungleiche Freunde: ein Erdmännchen marschiert am Pistenrand, ein Warzenschwein trottet hinterher,
+## und ein Löwenjunges tapst als Letztes mit.
 ## Auf jeder Karte gibt es sie einmal, auf einem zufälligen Pistenstück fern vom Wasser.
 
 const SIDE := 3.5              ## Abstand zur Pistenmitte
 const PACE := 1.05
-const GAP := 1.9
+const GAP: Array[float] = [0.0, 1.9, 1.7]     ## Abstand zum Vordermann
 const RANGE := 260.0
 
 var world: WorldGen
 var path := PackedVector2Array()
-var at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var s: Array[float] = [0.0, 0.0]     ## Weg entlang der Piste: vorn, hinten
+var at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var s: Array[float] = [0.0, 0.0, 0.0]     ## Weg entlang der Piste, von vorn nach hinten
 var dir := 1.0
 var scared := 0.0
 var _len := PackedFloat32Array()
-var _side: Array[float] = [SIDE, SIDE]
+var _side: Array[float] = [SIDE, SIDE, SIDE]
 var _hand := 1.0
-var _yaw: Array[float] = [0.0, 0.0]
-var _v: Array[float] = [0.0, 0.0]
+var _yaw: Array[float] = [0.0, 0.0, 0.0]
+var _v: Array[float] = [0.0, 0.0, 0.0]
 var _nodes: Array[Critter] = []
 var _stare := 0.0
 var _step := 0.0
@@ -41,14 +42,18 @@ func setup(w: WorldGen) -> void:
 			break
 		_hand = -_hand
 	s[0] = rng.randf_range(0.2, 0.8) * _len[-1]
-	s[1] = s[0] - GAP
-	for k: String in ["meerkat", "warthog"]:
+	s[1] = s[0] - GAP[1]
+	s[2] = s[1] - GAP[2]
+	for k: String in ["meerkat", "warthog", "lioness"]:
 		var n := Models.animal(k)
+		if k == "lioness":
+			n.make_young()
+			n.scale *= 0.42
 		add_child(n)
 		n.set_seed(rng.randi())
 		n.set_range(RANGE)
 		_nodes.append(n)
-	for i in 2:
+	for i in 3:
 		at[i] = _point(i)
 
 
@@ -145,13 +150,18 @@ func step(dt: float, truck: Vector3, kmh: float) -> void:
 	if s[0] > _len[-1] - 1.0 or s[0] < 1.0:
 		dir = -1.0 if s[0] > 1.0 else 1.0
 		s[0] = clampf(s[0], 1.0, _len[-1] - 1.0)
-	# Der Dicke folgt; beim Umkehren macht er Platz
-	var gap := (s[0] - s[1]) * dir - GAP
-	s[1] += dir * clampf(gap * 1.2, 0.0, pace * 1.4 + 0.4) * dt
+	# Jeder folgt seinem Vordermann; beim Umkehren machen die Hinteren Platz
+	var pass_by: Array[bool] = [false, false, false]
+	for i in range(1, 3):
+		var gap := (s[i - 1] - s[i]) * dir - GAP[i]
+		s[i] += dir * clampf(gap * 1.2, 0.0, pace * 1.4 + 0.4) * dt
+		pass_by[i] = gap < 0.9 - GAP[i]
 	var out := SIDE + (4.0 if scared > 0.0 else 0.0)
 	var show := WorldGen.flat_dist(at[0], truck) < RANGE + 20.0
-	for i in 2:
-		var side := out + (1.0 if i == 1 and gap < 0.9 - GAP else 0.0)
+	for i in 3:
+		var side := out + (float(i) if pass_by[i] else 0.0)
+		if i == 2 and pace > 0.1:
+			side += sin(s[2] * 0.9) * 0.3      # das Kleine läuft nicht ganz gerade
 		_side[i] = lerpf(_side[i], side, 1.0 - exp(-dt * (3.0 if scared > 0.0 else 0.9)))
 		var p := _point(i)
 		var m := Vector3(p.x - at[i].x, 0, p.z - at[i].z)
@@ -182,13 +192,14 @@ func _pose(dt: float, focus: Vector3, night: bool) -> void:
 	for i in 2:
 		(k.part["Arm%d" % i] as Node3D).rotation.x += sin(_step + i * PI) * 0.75 * minf(go, 1.0)
 	# Hinten: vier Beine, Neigung des Bodens mitnehmen
-	var w := _nodes[1]
-	var f := Vector3(-sin(_yaw[1]), 0, -cos(_yaw[1])) * 0.5
-	var rise := world.height_at(at[1].x + f.x, at[1].z + f.z) - world.height_at(at[1].x - f.x, at[1].z - f.z)
-	_put(w, at[1], Vector3(atan(rise), _yaw[1], 0))
-	w.fear = 0.6 if scared > 0.0 else 0.0
-	w.want_lie = night and _v[1] < 0.05
-	w.tick(dt, _v[1], focus if _v[1] < 0.3 else Vector3.INF)
+	for i in range(1, 3):
+		var w := _nodes[i]
+		var f := Vector3(-sin(_yaw[i]), 0, -cos(_yaw[i])) * 0.5
+		var rise := world.height_at(at[i].x + f.x, at[i].z + f.z) - world.height_at(at[i].x - f.x, at[i].z - f.z)
+		_put(w, at[i], Vector3(atan(rise), _yaw[i], 0))
+		w.fear = 0.6 if scared > 0.0 else 0.0
+		w.want_lie = night and _v[i] < 0.05
+		w.tick(dt, _v[i], focus if _v[i] < 0.3 else Vector3.INF)
 
 
 func _put(n: Node3D, p: Vector3, r: Vector3) -> void:
