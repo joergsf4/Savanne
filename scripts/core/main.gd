@@ -227,7 +227,7 @@ func _process(dt: float) -> void:
 			_autosave = 45.0
 			Game.save_game()
 	_near_place()
-	if truck.flipped_t > 1.5 and Input.is_action_just_pressed("interact"):
+	if Game.quests.radio == null and truck.flipped_t > 1.5 and Input.is_action_just_pressed("interact"):
 		truck.set_upright()
 
 
@@ -250,6 +250,9 @@ func build_land(into: Node3D, w: WorldGen, slow := false) -> Dictionary:
 		s.setup(w, p)
 		places.append(s)
 		yards[p.id] = s.yard_pos
+	var marks := Landmarks.new()
+	into.add_child(marks)
+	marks.setup(w)
 	into.add_child(DayCycle.new())
 	var t := Truck.new()
 	t.world = w
@@ -288,10 +291,15 @@ func _build() -> void:
 	var qm := QuestManager.new()
 	root.add_child(qm)
 	qm.setup(world, land.yards)
+	qm.settlements.assign(land.settlements)
 	Game.quests = qm
 	qm.herds.assign(land.herds)
 	qm.finished.connect(_on_finished)
-	qm.started.connect(func(q: Quest) -> void: hud.banner(q.title, [q.steps[0].text] as Array[String]))
+	qm.started.connect(func(q: Quest) -> void:
+		if Game.touch:                # dort klappt die Auftragstafel groß auf
+			hud.fade_banner()
+		else:
+			hud.banner(q.title, [q.steps[0].text] as Array[String]))
 	cam = ChaseCamera.new()
 	cam.truck = truck
 	root.add_child(cam)
@@ -305,6 +313,8 @@ func _build() -> void:
 	hud.quests = qm
 	_ui.add_child(hud)
 	qm.stepped.connect(hud.fade_banner)
+	qm.well_done.connect(func(n: String) -> void: hud.banner("Das Wasser läuft!", ["%s feiert den neuen Brunnen am Dorffeuer. Bleib doch einen Moment." % n, "Ansehen +20, Aufträge aus dem Dorf bringen künftig 10 % mehr Lohn."] as Array[String]))
+	qm.show_wells()
 	var pad := TouchPad.new()
 	pad.hud = hud
 	pad.truck = truck
@@ -330,9 +340,9 @@ func _build() -> void:
 	_loading.queue_free()
 	Game.playing = true
 	if _save.is_empty():
-		var hello: Array[String] = ["Am Schwarzen Brett (Schild mit Strohdach) gibt es Aufträge.", "Gelände: Allrad 4H, für Schlamm und Steigungen 4L.", "Aufgaben und Status stehen im Tagebuch: %s." % Game.glyph("journal"), "Die Steuerung zeigt das Pausenmenü: %s." % Game.glyph("pause")]
+		var hello: Array[String] = ["Am Schwarzen Brett (Schild mit Strohdach) gibt es Aufträge.", "Der oberste ist gut zum Üben.", "Gelände: Allrad 4H, für Schlamm und Steigungen 4L.", "Aufgaben und Status stehen im Tagebuch: %s." % Game.glyph("journal"), "Die Steuerung zeigt das Pausenmenü: %s." % Game.glyph("pause")]
 		if Game.touch:
-			hello.remove_at(1)        # wenig Platz, steht auch unter „Steuerung“
+			hello = [hello[0], hello[1], "Tagebuch, Steuerung und Optionen stehen unter Pause."]
 		hud.banner("Willkommen in der Savanne", hello)
 	world_ready.emit()
 
@@ -400,6 +410,9 @@ func open_journal() -> void:
 func open_pause() -> void:
 	var m := GameMenu.new()
 	_ui.add_child(m)
+	if Game.touch:
+		var h := int(Game.clock)
+		m.info = "Tag %d, %02d:%02d     %d Münzen     Ansehen %d\nTank %d l, reicht etwa %d km     Zustand %d %%" % [Game.day, h, int((Game.clock - h) * 60.0), Game.money, Game.rep, ceili(truck.fuel), roundi(truck.fuel_range()), roundi(truck.condition)]
 	m.setup(true)
 	_overlay = m
 	get_tree().paused = true

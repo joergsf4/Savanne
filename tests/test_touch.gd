@@ -50,6 +50,31 @@ func press(root: Node, text: String) -> void:
 		await tap(b.get_global_rect().get_center())
 
 
+func tools(pad: TouchPad) -> void:
+	if pad.open <= 0.0:
+		await tap((pad.buttons()["tools"] as Rect2).get_center())
+	runner.check(pad.open > 0.0, "„Auto“ klappt die Schalter auf")
+
+
+## Knöpfe, Pedale, Lenkrad, Anzeige und Tafeln dürfen sich nicht überdecken
+func clear(pad: TouchPad) -> bool:
+	var l := {"gas": pad.pedal("throttle"), "bremse": pad.pedal("brake"), "rad": Rect2(pad.wheel_pos(), Vector2.ZERO).grow(TouchPad.WHEEL_R + 8.0), "kompass": Rect2(pad.size.x * 0.5 - 150.0, 20.0, 300.0, 80.0)}
+	l.merge(pad.buttons())
+	for z: Array in main.hud.zones:
+		l["tafel " + str(z[1])] = z[0]
+	var k := l.keys()
+	var ok := true
+	for i in k.size():
+		if not pad.get_rect().encloses(l[k[i]]):
+			print("   ragt heraus: ", k[i], l[k[i]])
+			ok = false
+		for j in i:
+			if (l[k[i]] as Rect2).intersects(l[k[j]]):
+				print("   überlappt: ", k[i], l[k[i]], " ", k[j], l[k[j]])
+				ok = false
+	return ok
+
+
 func shot(n: String) -> void:
 	if dir == "":
 		return
@@ -97,8 +122,9 @@ func run() -> void:
 	var t := main.truck
 	runner.check(pad.visible, "Fingerbedienung ist sichtbar")
 	await shot("start")
-	runner.check(main.hud.zones.size() == 1, "Hinweistafel ist antippbar")
-	await tap((main.hud.zones[0][0] as Rect2).get_center())
+	var hz := main.hud.zones.filter(func(z: Array) -> bool: return z[1] == "interact")
+	runner.check(hz.size() == 1, "Hinweistafel ist antippbar")
+	await tap((hz[0][0] as Rect2).get_center())
 	runner.check(main._overlay is PlaceMenu, "Tafel öffnet das Schwarze Brett")
 	runner.check(fits(main._overlay), "Ortsfenster passt")
 	await shot("ort")
@@ -109,7 +135,13 @@ func run() -> void:
 	runner.check(Game.quests.active != null and not get_tree().paused, "Auftrag antippen nimmt ihn an")
 	await wait(5)
 	await shot("auftrag")
+	runner.check(pad.buttons().size() <= 4, "Beim Fahren sind höchstens vier Knöpfe zu sehen (%d)" % pad.buttons().size())
+	runner.check(clear(pad), "Nichts überlappt")
 	for id: String in ["map", "journal", "pause"]:
+		if id == "journal":
+			await tools(pad)
+			await shot("schalter")
+			runner.check(clear(pad), "Aufgeklappt überlappt nichts")
 		await tap((pad.buttons()[id] as Rect2).get_center())
 		await wait(4)
 		runner.check(get_tree().paused and not pad.visible, "Knopf %s öffnet und hält an" % id)
@@ -163,6 +195,8 @@ func run() -> void:
 	finger(br.get_center(), false, 7)
 	await press(main._overlay, "Weiterfahren")
 	await wait(240)
+	runner.check(not pad.buttons().has("drive_mode"), "Schalter sind zugeklappt")
+	await tools(pad)
 	var m := t.dt_train.mode
 	await tap((pad.buttons()["drive_mode"] as Rect2).get_center())
 	runner.check(t.dt_train.mode != m, "Antrieb schaltet um")
@@ -171,6 +205,7 @@ func run() -> void:
 	await tap((pad.buttons()["camera"] as Rect2).get_center())
 	runner.check(main.cam.mode == 1, "Kamera wechselt")
 	await tap((pad.buttons()["camera"] as Rect2).get_center())
+	await wait(5)
 	await shot("cockpit")
 	await tap((pad.buttons()["camera"] as Rect2).get_center())
 	# Volle Auftragstafel
@@ -181,9 +216,31 @@ func run() -> void:
 	await wait(4)
 	var jz := main.hud.zones.filter(func(z: Array) -> bool: return z[1] == "journal")
 	runner.check(jz.size() == 1 and (jz[0][0] as Rect2).end.y < pad.wheel_pos().y - TouchPad.WHEEL_R - 12.0, "Volle Auftragstafel lässt das Lenkrad frei")
-	await shot("cockpit")
+	await shot("klein")
+	main.hud._step = ""
+	await wait(4)
+	await shot("tafel")
 	q.cargo = old[0]
 	q.time_left = old[1]
+	# Vorschläge erscheinen von selbst
+	pad.open = 0.0
+	t.lights = false
+	var clock := Game.clock
+	Game.clock = 20.0
+	t.fuel = 6.0
+	t.condition = 30.0
+	pad._help = 5.0
+	t.dt_train.mode = Drivetrain.Mode.H4
+	await wait(4)
+	runner.check(pad.buttons().has("lights") and pad.buttons().has("drive_mode"), "Nachts und beim Feststecken erscheinen Licht und Antrieb")
+	runner.check(clear(pad), "Vorschläge überlappen nichts")
+	await shot("vorschlag")
+	await tap((pad.buttons()["lights"] as Rect2).get_center())
+	runner.check(t.lights and not pad.buttons().has("lights"), "Licht an, Vorschlag verschwindet")
+	Game.clock = clock
+	t.fuel = t.tank_size()
+	t.condition = 100.0
+	pad._help = 0.0
 	# Winde
 	t.winch.attach({"body": null, "pos": t.winch.origin() - t.global_basis.z * 12.0 + Vector3.UP * 0.3, "name": "Test"})
 	await wait(5)

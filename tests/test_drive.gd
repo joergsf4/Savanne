@@ -43,7 +43,7 @@ func input(g := 0.0, b := 0.0, s := 0.0, h := 0.0) -> void:
 ## Teile: stand, shake, hill, turn. Ohne Angabe laufen alle nacheinander.
 func run() -> void:
 	var a := OS.get_cmdline_user_args()
-	for part: String in ["stand", "shake", "hill", "turn", "trailer"]:
+	for part: String in ["stand", "shake", "hill", "turn", "trailer", "brems"]:
 		if a.size() < 2 or a[1] == part:
 			await call("_" + part)
 
@@ -237,3 +237,73 @@ func _trailer() -> void:
 		runner.check(tl.gap() < 0.02, "%s: nach dem Umsetzen Spiel %.3f m" % [m[0], tl.gap()])
 		truck.detach_trailer()
 		tl.queue_free()
+
+
+func _push(kmh: float) -> void:
+	truck.linear_velocity = -truck.global_basis.z * kmh / 3.6
+	for w in truck.wheels:
+		w.omega = kmh / 3.6 / TruckWheel.R
+	truck._prev_v = truck.linear_velocity
+	truck.dt_train.gear = 4
+	truck.dt_train.we = 200.0
+
+
+## Bremsen und lenken zugleich, gegenlenken, harte Landung, Rempler
+func _brems() -> void:
+	for q: Array in [[1.0, 0.5], [0.3, 0.5], [0.5, 0.0]]:
+		await setup(WorldGen.Surf.ROAD)
+		truck._rough.frequency = 0.0
+		await ticks(130)
+		_push(60.0)
+		var p := truck.global_position
+		var slide := 0.0
+		var sh := 0.0
+		for i in 900:
+			input(0.0, q[0], q[1])
+			await ticks(1)
+			if truck.speed_kmh() > 8.0:
+				slide = maxf(slide, absf(rad_to_deg(atan2(truck.linear_velocity.dot(truck.global_basis.x), truck.forward_speed()))))
+				sh = maxf(sh, truck.shake)
+			if truck.speed_kmh() < 1.0:
+				break
+		var d := truck.global_position - p
+		print("   Bremse %.1f Lenkung %.1f aus 60: %.1f m weit, %.1f m zur Seite, Schwimmwinkel %.0f Grad, Rütteln %.1f" % [q[0], q[1], -d.z, d.x, slide, sh])
+		if q[0] == 1.0:
+			runner.check(d.x > 2.5 and -d.z < 26.0, "Vollbremsung bleibt lenkbar")
+		elif q[1] > 0.0:
+			runner.check(slide < 25.0, "Sanftes Bremsen in der Kurve dreht den Wagen nicht")
+		else:
+			runner.check(sh < 2.6, "Bremsen auf glattem Boden zählt kaum als Rütteln (%.1f)" % sh)
+	for h: float in [0.6, 1.0]:
+		await setup(WorldGen.Surf.GRASS)
+		await ticks(200)
+		truck.global_position.y += h
+		_push(60.0)
+		input(0.3)
+		var top := 0.0
+		var land := false
+		for i in 480:
+			await ticks(1)
+			land = land or truck.wheels[0].contact and i > 10
+			if land:
+				top = maxf(top, truck.global_position.y)
+		runner.check(truck.global_basis.y.y > 0.9 and top < 1.0, "Landung aus %.1f m: aufrecht, federt %.2f m hoch, Zustand %.0f" % [h, top - 0.4, truck.condition])
+	for kmh: float in [6.0, 12.0, 30.0]:
+		await setup(WorldGen.Surf.ROAD)
+		var pole := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var cy := CylinderShape3D.new()
+		cy.height = 4.0
+		cy.radius = 0.3
+		cs.shape = cy
+		pole.add_child(cs)
+		add_child(pole)
+		pole.position = Vector3(0, 1, -8)
+		await ticks(260)
+		_push(kmh)
+		input()
+		await ticks(500)
+		print("   Aufprall mit %.0f km/h: Zustand %.0f" % [kmh, truck.condition])
+		if kmh < 10.0:
+			runner.check(truck.condition > 98.5, "Rempler beim Rangieren kostet fast nichts")
+		pole.queue_free()

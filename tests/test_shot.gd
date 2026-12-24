@@ -368,17 +368,34 @@ func run() -> void:
 		free_cam(w.ground(lp.x + 7, lp.z + 8) + Vector3(0, 3.0, 0), lp + Vector3(0, 0.8, 0))
 		await grab("j_lager")
 		camp.surrender()
-		var pals: Array[Person] = []
-		for i in 2:
-			var pr := Person.new()
-			main.root.add_child(pr)
-			pr.setup(3 + i * 4, "ranger")
-			pr.global_position = w.ground(lp.x + 7, lp.z + 3 + i * 2)
-			pr.walk_to(lp + Vector3(2.6, 0, 1.5 + i))
-			pals.append(pr)
-		for i in 330:
+		var ar := Arrest.new()
+		main.root.add_child(ar)
+		ar.global_position = lp
+		var tt := main.truck.global_transform
+		ar.setup(camp.people, camp.obstacles(), 2, [tt * Vector3(1.5, 0, 0.1), tt * Vector3(1.5, 0, 1.0)] as Array[Vector3])
+		camp.people.clear()
+		for i in 1200:
 			await get_tree().physics_frame
+			if ar._busy > 1.0:
+				break
 		await grab("j_haende")
+		for i in 2400:
+			await get_tree().physics_frame
+			if ar.secured:
+				break
+		for i in 260:
+			await get_tree().physics_frame
+			ar.board(1.0 / 120.0, true)
+		await grab("j_abfuehren")
+		for i in 4000:
+			await get_tree().physics_frame
+			ar.board(1.0 / 120.0, true)
+			if ar.done:
+				break
+		main.truck.show_crew(2)
+		var tq := main.truck.global_transform
+		free_cam(tq * Vector3(1.9, 1.7, 3.6), tq * Vector3(0, 1.0, 1.2))
+		await grab("j_ladeflaeche")
 		free_cam(w.ground(lp.x + 170, lp.z + 60) + Vector3(0, 3.0, 0), lp + Vector3(0, 14, 0))
 		await grab("j_rauch")
 		var t := main.truck.global_transform
@@ -391,7 +408,11 @@ func run() -> void:
 		car.setup(w, r, w.ground(r[mid].x, r[mid].y), 5)
 		await at(car.global_transform * Vector3(0, 0, 13), car._yaw)
 		car.run = true
-		for i in 60:
+		car.limit = 15.5
+		for i in 200:
+			await get_tree().physics_frame
+		car.drop_crate()
+		for i in 40:
 			await get_tree().physics_frame
 		t = car.global_transform
 		free_cam(t * Vector3(-4.0, 2.0, -4.5), t * Vector3(0, 0.8, 0))
@@ -399,7 +420,7 @@ func run() -> void:
 		free_cam(t * Vector3(-3.5, 3.0, 24.0), t * Vector3(0, 0.8, 0))
 		await grab("j_jagd")
 		car.surrender()
-		for i in 60:
+		for i in 560:
 			await get_tree().physics_frame
 		t = car.global_transform
 		free_cam(t * Vector3(-4.0, 2.0, -4.5), t * Vector3(0, 0.8, 0))
@@ -439,6 +460,48 @@ func run() -> void:
 		var best := c + Vector3(26, 7, 26)
 		free_cam(best, c)
 		await grab("tanke")
+	if want("brunnen"):
+		Game.done_count = 3
+		Game.clock = 10.0
+		var pr := Game.quests.project()
+		var st: Settlement
+		for x in main._settlements:
+			if int(x.info.id) == int(pr.id):
+				st = x
+		var o := st.pump_pos
+		var side := (o - (st.info.pos as Vector3)).normalized()
+		await at(main.free_place(w.ground(o.x - side.x * 11.0, o.z - side.z * 11.0), 0.5), 0.5)
+		for i in 5:
+			Game.quests.salts["wells"] = {int(pr.id): i}
+			Game.quests.show_wells()
+			free_cam(o - side * 9.0 + Vector3(0, 4.5 if i > 2 else 2.6, 0), o + Vector3(0, 3.2 if i > 2 else 0.5, 0))
+			await grab("brunnen%d" % i)
+		Game.quests.salts["wells"] = {int(pr.id): 3}
+		Game.money = 400
+		main.cam.make_current()
+		hud_l._banner = {}
+		main.open_place(st.info)
+		await grab("brunnen_menue")
+		main._close_overlay()
+		Game.quests.donate()
+		for i in 900:
+			await get_tree().physics_frame
+		free_cam(st.life._fire + Vector3(8, 4.5, 8), st.life._fire + Vector3(0, 0.8, 0))
+		await grab("brunnen_fest")
+	if want("hirte"):
+		Game.clock = 20.5
+		main.cam.make_current()
+		var q := Game.quests.factory.make("search", w.place_of_kind("village"))
+		Game.quests.start(q)
+		hud_l._banner = {}
+		var p: Vector3 = q.entities[0].pos
+		await at(w.ground(p.x, p.z + 230.0))
+		main.truck.lights = true
+		await grab("hirte_fern")
+		await at(w.ground(p.x + 3, p.z + 12))
+		free_cam(p + Vector3(4, 2.2, 6), p + Vector3(0, 0.7, 0))
+		await grab("hirte_nah")
+		Game.quests.abandon()
 	if want("tagebuch"):
 		main.cam.make_current()
 		Game.visited.assign([0, 1])

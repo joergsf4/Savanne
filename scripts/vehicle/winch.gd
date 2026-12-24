@@ -153,7 +153,7 @@ func _physics_process(dt: float) -> void:
 		Game.toast("Das Seil ist abgerissen")
 		return
 	if in_reel > 0.1 and tension < max_force() * 0.95:
-		length = maxf(minf(length, d + 0.2) - REEL * in_reel * dt * lerpf(1.6, 0.6, clampf(tension / max_force(), 0, 1)), 1.6)
+		length = maxf(minf(length, d + 0.2) - REEL * in_reel * dt * lerpf(1.6, 0.35, clampf(tension / max_force(), 0, 1)), 1.6)
 	elif in_reel < -0.1:
 		length = minf(length + REEL * 1.8 * dt, MAX_LEN + 5.0)
 	# Rutschkupplung: über dem Zuglimit gibt die Trommel nach

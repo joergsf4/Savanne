@@ -3,6 +3,7 @@ extends Node
 
 signal toasted(text: String)
 signal sound(name: String)
+signal sound_at(name: String, pos: Vector3, vol: float, reach: float)
 
 const SAVE_PATH := "user://spielstand.dat"
 const SET_PATH := "user://einstellungen.dat"
@@ -11,7 +12,7 @@ const UPGRADES := {
 	"tires": {"name": "Geländereifen", "text": "12 % mehr Grip auf jedem Untergrund", "cost": 450, "rep": 20},
 	"tank": {"name": "Großer Tank", "text": "95 statt 60 Liter", "cost": 350, "rep": 10},
 	"suspension": {"name": "Verstärktes Fahrwerk", "text": "Straffere Federn, nur halb so viel Schaden", "cost": 600, "rep": 35},
-	"winch": {"name": "Starke Winde", "text": "4,2 statt 2,7 Tonnen Zugkraft", "cost": 500, "rep": 25},
+	"winch": {"name": "Starke Winde", "text": "4,2 statt 2,7 Tonnen Zugkraft, zieht schwere Lasten schneller", "cost": 500, "rep": 25},
 	"rack": {"name": "Dachträger", "text": "Mehr Ladung, 25 % mehr Lohn für Lieferungen", "cost": 400, "rep": 15},
 }
 
@@ -130,6 +131,11 @@ func toast(t: String) -> void:
 
 func sfx(n: String) -> void:
 	sound.emit(n)
+
+
+## Klang an einer Stelle der Welt
+func sfx_at(n: String, pos: Vector3, vol := 0.0, reach := 60.0) -> void:
+	sound_at.emit(n, pos, vol, reach)
 
 
 func has_upgrade(k: String) -> bool:

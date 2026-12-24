@@ -9,12 +9,22 @@ const DUST := {
 	WorldGen.Surf.ROCK: Color(0.65, 0.52, 0.42), WorldGen.Surf.WATER: Color(0.75, 0.85, 0.88),
 }
 const MARKS := 1600
+## Reifenspur je Untergrund: Ton (linear), Deckkraft; dazu, wie weit der Boden aufwirft
+const PRINT := {
+	WorldGen.Surf.ROAD: Color(0.15, 0.055, 0.022, 0.42), WorldGen.Surf.TRACK: Color(0.15, 0.058, 0.024, 0.45),
+	WorldGen.Surf.EARTH: Color(0.13, 0.058, 0.026, 0.42), WorldGen.Surf.GRASS: Color(0.12, 0.085, 0.030, 0.34),
+	WorldGen.Surf.SAND: Color(0.25, 0.155, 0.075, 0.62), WorldGen.Surf.MUD: Color(0.012, 0.007, 0.004, 0.80),
+	WorldGen.Surf.ROCK: Color(0.05, 0.03, 0.02, 0.10),
+}
+const YIELD := {WorldGen.Surf.SAND: 1.0, WorldGen.Surf.MUD: 0.8, WorldGen.Surf.EARTH: 0.15, WorldGen.Surf.ROAD: 0.2, WorldGen.Surf.TRACK: 0.25}
 
 var truck: Truck
 var _dust: Array[GPUParticles3D] = []
 var _mm := MultiMesh.new()
 var _splash: Array[GPUParticles3D] = []
 var _next := 0
+var _print := ShaderMaterial.new()
+var _run: Array[float] = [0.0, 0.0, 0.0, 0.0]        ## Weg je Rad, damit das Profil durchläuft
 var _last: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 
 
@@ -62,13 +72,13 @@ func _ready() -> void:
 	for i in 4:
 		_splash.append(_splash_emitter(truck.wheels[i].pos))
 	var q := PlaneMesh.new()
-	q.size = Vector2(0.24, 0.42)
-	var qm := StandardMaterial3D.new()
-	qm.albedo_color = Color(0.16, 0.09, 0.05, 0.30)
-	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	qm.roughness = 1.0
-	q.material = qm
+	q.size = Vector2(0.30, 0.42)
+	_print.shader = load("res://shaders/tracks.gdshader")
+	_print.set_shader_parameter("count", MARKS)
+	q.material = _print
 	_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_mm.use_colors = true
+	_mm.use_custom_data = true
 	_mm.mesh = q
 	_mm.instance_count = MARKS
 	for i in MARKS:
@@ -150,11 +160,26 @@ func _physics_process(_dt: float) -> void:
 				amt = 0.0
 			var d := _dust[i]
 			(d.process_material as ParticleProcessMaterial).color = (DUST[w.surface] as Color).lerp(Color(0.95, 0.88, 0.76), 0.0 if w.surface == WorldGen.Surf.MUD else 0.62)
-			if w.body == null and w.surface != WorldGen.Surf.ROCK and w.surface != WorldGen.Surf.WATER and w.point.distance_to(_last[i]) > 0.38:
+			if w.body == null and w.surface != WorldGen.Surf.WATER and w.point.distance_to(_last[i]) > 0.38:
+				# Jeder Stempel reicht genau vom letzten Punkt bis hierher: eine durchgehende Spur
+				var step := w.point - _last[i]
+				var b := Basis(w.right, w.normal, w.right.cross(w.normal)).orthonormalized()
+				var at := w.point
+				var l := 0.42
+				if step.length() < 1.5:
+					var z := (step - w.normal * step.dot(w.normal)).normalized()
+					l = step.length()
+					b = Basis(w.normal.cross(z), w.normal, z).orthonormalized().scaled_local(Vector3(1, 1, step.length() / 0.42))
+					at -= step * 0.5
 				_last[i] = w.point
-				var x := w.right
-				var b := Basis(x, w.normal, x.cross(w.normal)).orthonormalized()
-				_mm.set_instance_transform(_next, Transform3D(b, w.point + w.normal * 0.025))
+				_mm.set_instance_transform(_next, Transform3D(b, at + w.normal * 0.025))
+				_run[i] = fmod(_run[i] + l, 100.0)
+				# Durchdrehende Räder graben tiefer
+				var tone: Color = PRINT[w.surface]
+				tone.a = minf(tone.a * (1.0 + clampf((w.slip - 0.8) / 4.0, 0.0, 0.8)), 1.0)
+				_mm.set_instance_color(_next, tone)
+				_mm.set_instance_custom_data(_next, Color(_run[i] - l * 0.5, l, float(YIELD.get(w.surface, 0.0))))
+				_print.set_shader_parameter("newest", _next)
 				_next = (_next + 1) % MARKS
 		_dust[i].amount_ratio = clampf(amt, 0.0, 1.0)
 		_dust[i].emitting = amt > 0.02
@@ -162,7 +187,7 @@ func _physics_process(_dt: float) -> void:
 		_splash[i].amount_ratio = wet
 		_splash[i].emitting = wet > 0.03
 	if Engine.get_physics_frames() % 12 == 0 and Game.settings.vibration and Game.playing and not get_tree().paused:
-		var weak := clampf(truck.shake / 8.0 - 0.10, 0.0, 0.5)
+		var weak := clampf(truck.jolt / 7.0 - 0.12, 0.0, 0.5)
 		var strong := clampf((truck.avg_slip - 1.2) / 9.0, 0.0, 0.45)
 		if weak + strong > 0.04:
 			for j in Input.get_connected_joypads():

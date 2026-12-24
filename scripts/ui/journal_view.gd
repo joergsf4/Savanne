@@ -83,6 +83,10 @@ func _fill(list: VBoxContainer) -> void:
 			n += 1
 	if n == 0:
 		list.add_child(UiKit.label("Besuche einen Ort, um seine Aufträge zu kennen.", 16, Color(UiKit.INK, 0.65)))
+	var pr := qm.project()
+	if qm.intro() >= 3 and not pr.is_empty() and int(pr.id) in Game.visited:
+		list.add_child(UiKit.label("Dorfprojekt: Brunnen für %s" % pr.name, 19))
+		list.add_child(UiKit.label("Baustufe %d von %d. Es fehlt: %s." % [pr.stage, WindPump.STAGES, ["Ziegel", "Wasser für den Mörtel", "Holz für den Turm", "%d Münzen für Pumpe und Windrad (im Dorf spenden)" % WindPump.COST][pr.stage]], 16, Color(UiKit.INK, 0.65)))
 	list.add_child(UiKit.label("Vergangene Aufträge", 19))
 	if Game.journal.is_empty():
 		list.add_child(UiKit.label("Noch keine Einträge.", 16, Color(UiKit.INK, 0.65)))
@@ -91,7 +95,7 @@ func _fill(list: VBoxContainer) -> void:
 
 
 func _from_quest(q: Quest, st: String) -> Dictionary:
-	return {"state": st, "kind": q.kind, "title": q.title, "text": q.text, "place": Game.world.places[q.place].name, "reward": q.reward, "q": q}
+	return {"state": st, "kind": q.kind, "title": q.title, "text": q.text, "place": Game.world.places[q.place].name, "reward": q.reward if st == "active" else Game.quests.pay_of(q), "q": q}
 
 
 func _row(list: VBoxContainer, e: Dictionary) -> void:
@@ -165,7 +169,7 @@ func _live(q: Quest, running: bool) -> void:
 	else:
 		var pl: Dictionary = Game.world.places[q.place]
 		_page.add_child(UiKit.label("Auftraggeber: %s, %s entfernt" % [pl.name, UiKit.dist(WorldGen.flat_dist(pl.pos, Game.truck.global_position))], 18))
-	_page.add_child(UiKit.label("Lohn: bis %d Münzen, Ansehen +%d" % [q.reward, q.rep], 18))
+	_page.add_child(UiKit.label("Lohn: bis %d Münzen, Ansehen +%d" % [q.reward if running else Game.quests.pay_of(q), q.rep], 18))
 	if not running:
 		var busy := Game.quests.active != null
 		take = UiKit.button("Auftrag annehmen" if not busy else "Stattdessen diesen annehmen (laufenden abbrechen, Ansehen -2)", _take.bind(q))

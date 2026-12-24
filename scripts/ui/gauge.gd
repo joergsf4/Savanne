@@ -94,9 +94,9 @@ func _draw() -> void:
 		draw_line(d * ro, d * (ro - (r * 0.11 if big else r * 0.055)), Color(ink, 1.0 if big else 0.6), 2.4 if big else 1.3, true)
 		if big and i / minors < labels.size():
 			var s := labels[i / minors]
-			_center(self, d * (ro - r * 0.235), s, int(maxf(r * 0.155, 13.0) * (1.3 if Game.touch else 1.0)), ink)
-	if caption != "" and (not Game.touch or caption == "km/h"):
-		_center(self, Vector2(0, r * caption_y), caption, int(maxf(r * 0.12, 11.0) * (1.6 if Game.touch else 1.0)), Color(ink, 0.65))
+			_center(self, d * (ro - r * 0.235), s, int(maxf(r * 0.155, 13.0)), ink)
+	if caption != "":
+		_center(self, Vector2(0, r * caption_y), caption, int(maxf(r * 0.12, 11.0)), Color(ink, 0.65))
 	var ic := RED.lightened(0.15) if warn else Color(ink, 0.55)
 	if icon == "pump":
 		UiKit.draw_pump(self, Vector2(0, -r * 0.34), r * 0.25, ic)

@@ -35,7 +35,7 @@ func run() -> void:
 	for k in QuestFactory.KINDS:
 		if a.size() > 1 and not k in a[1].split(","):
 			continue
-		for v in (5 if k in ["delivery", "trailer"] else 3):
+		for v in ({"delivery": 5, "trailer": 5, "medicine": 4, "search": 1} as Dictionary).get(k, 3):
 			var q := qm.factory.make(k, base, v)
 			if q == null:
 				runner.check(false, "%s/%d lässt sich nicht erzeugen" % [k, v])
@@ -76,9 +76,15 @@ func run() -> void:
 	qm.abandon()
 	if (a.size() < 2 or "trailer" in a[1]):
 		await _trailer_edge(qm.factory.make("trailer", base, 3))
-	if (a.size() < 2 or "patrol" in a[1]):
+	if (a.size() < 2 or "festnahme" in a[1]):
 		for v in 3:
 			await _patrol_edge(qm.factory.make("patrol", base, v))
+	if (a.size() < 2 or "jagd" in a[1]):
+		await _chase_edge(base, true)
+		await _chase_edge(base, false)
+	if (a.size() < 2 or "project" in a[1]):
+		await _village_well()
+		_boards(base)
 	Game.playing = false
 
 
@@ -122,6 +128,115 @@ func _trailer_edge(q: Quest) -> void:
 	runner.check(t.trailer == null, "Abbrechen kuppelt ab")
 
 
+## Den Jägern den Weg versperren oder sie ziehen lassen
+func _chase_edge(base: Dictionary, block: bool) -> void:
+	var qm := Game.quests
+	var t := main.truck
+	var q := qm.factory.make("patrol", base, 1)
+	qm.start(q)
+	await _solve(q)
+	var car := qm.nodes["car"] as PoacherCar
+	await put(car.global_position + car.global_basis.z * 60.0, car._yaw)
+	var full := q.reward
+	if block:
+		qm.hold = 0.35
+		for i in 600:
+			await tick()
+			if car.v > 9.0:
+				break
+		var p := car.global_position - car.global_basis.z * 26.0
+		t.reset_to(main.world.ground(p.x, p.z), car._yaw + PI * 0.5)
+		t.in_hand = 1.0
+	var near := INF
+	for i in 120 * 90:
+		await tick()
+		near = minf(near, WorldGen.flat_dist(t.global_position, car.global_position))
+		if q.step().t != "chase":
+			break
+	if block:
+		runner.check(car.given_up and q.reward == full and near > 3.0, "Weg versperrt: Sie halten %.1f m vor dem Wagen und geben auf" % near)
+	else:
+		runner.check(car.given_up and q.reward < full and q.step().t == "act", "Abgehängt: weiter mit weniger Lohn (%d statt %d), %.0f m, Stand %.2f, %.0f km/h, am Ende %s" % [q.reward, full, WorldGen.flat_dist(t.global_position, car.global_position), qm.hold, car.v * 3.6, car.at_end()])
+	qm.abandon()
+	for n in get_tree().get_nodes_in_group("leftover"):
+		n.queue_free()
+	await tick(3)
+
+
+## Letzte Baustufe des Brunnens, Fest und Speichern
+func _village_well() -> void:
+	var qm := Game.quests
+	var pr := qm.project()
+	runner.check(pr.get("stage", -1) == 3, "Nach drei Lieferungen fehlt nur noch die Spende (%s)" % pr)
+	var st: Settlement
+	for s in main._settlements:
+		if int(s.info.id) == int(pr.id):
+			st = s
+	runner.check(st.pump != null and st.pump.stage == 3 and st.clearance(st.pump_pos + Vector3(0, 0, 3.4)) >= 0.0, "Der Turm steht im Dorf")
+	Game.money = 100
+	qm.donate()
+	runner.check(Game.money == 100 and not qm.has_well(pr.id), "Ohne Geld keine Spende")
+	Game.money = 400
+	Game.clock = 11.0
+	await put(st.pump_pos + Vector3(9, 0, 9))
+	qm.donate()
+	await tick(60)
+	runner.check(Game.money == 400 - WindPump.COST and qm.has_well(pr.id) and st.pump.stage == 4, "Brunnen fertig")
+	runner.check(st.life._fire == Vector3.INF or st.life._part == VillageLife.EVENING, "Das Dorf feiert am Tag")
+	runner.check(qm.project().get("id", -1) != pr.id, "Danach ist das nächste Dorf dran: %s" % qm.project())
+	var f := "user://test_%d.dat" % OS.get_process_id()
+	Game.save_game(f)
+	var d := Game.read_save(f)
+	DirAccess.remove_absolute(f)
+	qm.salts = {}
+	qm.restore(d.quest)
+	runner.check(qm.has_well(pr.id), "Brunnen bleibt im Spielstand")
+	qm.restore({})
+	runner.check(qm.project().stage == 0, "Alter Spielstand ohne Brunnen lädt")
+
+
+func _boards(base: Dictionary) -> void:
+	var qm := Game.quests
+	Game.done_count = 0
+	Game.clock = 10.0
+	qm.salts = {}
+	for n in 3:
+		var q := qm.offers_for(base)[0]
+		runner.check(q.kind == ["delivery", "winch", "trailer"][n] and qm.intro() == n, "Einstieg %d: %s" % [n + 1, q.title])
+		qm.start(q)
+		qm.abandon()
+		runner.check(qm.intro() == n, "abgebrochen: bleibt am Brett")
+		qm.start(qm.offers_for(base)[0])
+		qm._finish()
+	var day := qm.offers_for(base)
+	runner.check(qm.intro() == 3 and not day.any(func(q: Quest) -> bool: return q.kind == "search"), "Nach dem Einstieg: %s" % [day.map(func(q: Quest) -> String: return q.title)])
+	Game.day += 1
+	runner.check(qm.offers_for(base) != day, "Am nächsten Tag hängt anderes am Brett")
+	Game.clock = 19.0
+	var night := qm.offers_for(base)
+	runner.check(night[0].kind == "search", "Abends wird jemand vermisst: %s" % night[0].text)
+	qm.start(night[0])
+	qm.abandon()
+	runner.check(qm.offers_for(base)[0].kind != "search", "Je Abend nur einmal")
+	var board := qm.offers_for(base)
+	var r := qm.factory.make("breakdown", base)
+	qm.start(r)
+	qm.abandon()
+	runner.check(qm.offers_for(base) == board, "Ein Funkauftrag lässt das Brett in Ruhe")
+	var q := qm.factory.make("delivery", base, 0)
+	var was := qm.pay_of(q)
+	Game.upgrades = ["rack"]
+	runner.check(qm.pay_of(q) == int(was * 1.25), "Dachträger zählt sofort")
+	Game.upgrades = []
+	# Rinder bleiben stehen, solange man daneben ist
+	qm.start(qm.factory.make("animal", base, 2))
+	var h: Herd = qm.nodes["herd"]
+	main.truck.reset_to(h.center() + Vector3(30, 1, 0), 0.0)
+	qm._finish()
+	qm._process(0.01)
+	runner.check(not h.is_queued_for_deletion(), "Rinder verschwinden nicht vor den Augen")
+
+
 func _patrol_edge(q: Quest) -> void:
 	var qm := Game.quests
 	qm.start(q)
@@ -135,7 +250,7 @@ func _patrol_edge(q: Quest) -> void:
 	runner.check(s.do[0][0] == "crew_in", "Festnahme erledigt: %s" % q.title)
 	var p := qm.ent_pos(s.ent)
 	await _reload()
-	runner.check(qm.ent_pos(s.ent).distance_to(p) < 3.0 and qm._crew.size() == 2, "Laden nach Festnahme: Ziel %.1f m versetzt, %d Wildhüter draußen" % [qm.ent_pos(s.ent).distance_to(p), qm._crew.size()])
+	runner.check(qm.ent_pos(s.ent).distance_to(p) < 3.0 and qm.arrest != null and qm.arrest.rangers.size() == 2, "Laden nach Festnahme: Ziel %.1f m versetzt, %d Wildhüter draußen" % [qm.ent_pos(s.ent).distance_to(p), qm.arrest.rangers.size() if qm.arrest != null else 0])
 	for i in 2:
 		if qm.active != null:
 			await _solve(qm.active)
@@ -151,6 +266,17 @@ func _solve(q: Quest) -> void:
 		"search":
 			await put(s.get("real", s.pos) as Vector3 + Vector3(0, 0, 25))
 			await tick(20)
+		"act" when s.get("crew", false) or qm.arrest != null:
+			if WorldGen.flat_dist(t.global_position, qm.target_pos()) > 20.0 or qm.arrest == null:
+				await put(qm.target_pos() + Vector3(9, 0, 6), 0.5)
+			press("interact")
+			await tick(10)
+			press("interact", false)
+			for i in 120 * 50:
+				await tick()
+				if q.step() != s:
+					print("      %s: nach %d s" % ["festgenommen" if s.get("crew", false) else "alle eingestiegen", i / 120])
+					break
 		"act", "photo":
 			var p := qm.target_pos()
 			if s.get("hitch", false):
@@ -178,19 +304,45 @@ func _solve(q: Quest) -> void:
 					break
 		"chase":
 			var car := qm.nodes[s.ent] as PoacherCar
-			var o := car.global_position + car.global_basis.z * 22.0
-			await put(o, car._yaw)
+			await put(car.global_position + car.global_basis.z * 60.0, car._yaw)
 			t.in_hand = 0.0
-			for i in 120 * 90:
+			var q0: float = q.cargo.q
+			var c0 := t.condition
+			var top := 0.0
+			var far := 0.0
+			var trail: Array[Vector2] = []
+			var bump := func(k: float) -> void:
+				print("      Stoß %.1f bei %.0f km/h, Fluchtwagen %.1f m mit %.0f km/h, aufrecht %.2f, Lenkung %.2f, %.0f m neben der Piste, %s" % [k, t.speed_kmh(), WorldGen.flat_dist(t.global_position, car.global_position), car.v * 3.6, t.global_basis.y.y, t.in_steer, main.world.road_dist(t.global_position.x, t.global_position.z), t.global_position.round()])
+			t.bumped.connect(bump)
+			for i in 120 * 200:
 				var c := car.global_position
-				t.in_steer = steer_to(Vector2(c.x, c.z))
+				var here := Vector2(t.global_position.x, t.global_position.z)
+				if car.run and (trail.is_empty() or trail[-1].distance_to(Vector2(c.x, c.z)) > 3.0):
+					trail.append(Vector2(c.x, c.z))
+				var look := 7.0 + t.linear_velocity.length() * 0.45
+				while trail.size() > 1 and trail[0].distance_to(here) < look:
+					trail.pop_front()
+				var aim := trail[0] if not trail.is_empty() else Vector2(c.x, c.z)
+				t.in_steer = steer_to(aim)
 				var gap := WorldGen.flat_dist(t.global_position, c)
-				t.in_gas = clampf((gap - 11.0) * 0.12, 0.0, 1.0)
-				t.in_brake = clampf((9.0 - gap) * 0.2, 0.0, 1.0) if t.forward_speed() > 1.0 else 0.0
+				var bend := absf(t.in_steer)
+				var want := minf(car.v + (gap - 17.0) * 0.35, lerpf(20.0, 6.0, clampf(bend * 1.6, 0.0, 1.0)))
+				var e := want - t.forward_speed()
+				t.in_gas = clampf(e * 0.4, 0.0, 1.0)
+				t.in_brake = clampf(-e * 0.25 - 0.1, 0.0, 1.0) if t.forward_speed() > 1.0 else 0.0
+				top = maxf(top, t.speed_kmh())
+				far = maxf(far, gap)
 				await tick()
 				if q.step() != s:
-					print("      Jäger geben nach %d s auf, Abstand %.0f m" % [i / 120, gap])
+					print("      Jagd: %d s, Spitze %.0f km/h, größter Abstand %.0f m, zuletzt %.0f m, Kisten %d, Zustand %.0f -> %.0f" % [i / 120, top, far, gap, qm._crates, c0, t.condition])
 					break
+			t.bumped.disconnect(bump)
+			t.in_gas = 0.0
+			t.in_steer = 0.0
+			t.in_brake = 1.0
+			await tick(480)
+			runner.check(float(q.cargo.q) == q0, "Jagd kostet kein Wohlbefinden")
+			runner.check(car.people.size() == 2, "Jäger sind ausgestiegen")
 		"wait":
 			await put(s.pos)
 			for i in 120 * 60:

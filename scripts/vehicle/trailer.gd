@@ -8,7 +8,7 @@ const TONGUE := Vector3(0, 0.20, -2.05)    ## Kupplung am Anhänger
 const EMPTY := 340.0
 const DROOP := 0.14
 const BUMP := 0.13
-const MAX_YAW := 1.15                      ## ab hier drückt die Deichsel dagegen
+const MAX_YAW := 1.02                      ## ab hier drückt die Deichsel dagegen
 
 var truck: Truck
 var kind := ""
@@ -22,6 +22,7 @@ var _query := PhysicsRayQueryParameters3D.new()
 var _prev_v := Vector3.ZERO
 var _accel := Vector3.ZERO
 var _warm := 0
+var _box := CollisionShape3D.new()
 
 
 func setup(t: Truck, k: String, load_mass: float) -> void:
@@ -44,10 +45,9 @@ func setup(t: Truck, k: String, load_mass: float) -> void:
 	physics_material_override = pm
 	var b := BoxShape3D.new()
 	b.size = Vector3(1.50, 0.62, 2.50)
-	var cs := CollisionShape3D.new()
-	cs.shape = b
-	cs.position = Vector3(0, 0.58, 0.05)
-	add_child(cs)
+	_box.shape = b
+	_box.position = Vector3(0, 0.58, 0.05)
+	add_child(_box)
 	for sx: float in [-1.0, 1.0]:
 		var w := TruckWheel.new()
 		w.side = sx
@@ -61,6 +61,7 @@ func setup(t: Truck, k: String, load_mass: float) -> void:
 		_vis.append(piv)
 	_build()
 	_query.exclude = [get_rid(), truck.get_rid()]
+	_query.collision_mask = 1
 	add_collision_exception_with(truck)
 
 
@@ -71,52 +72,117 @@ func hook_up() -> void:
 		joint.get_parent().remove_child(joint)
 	joint.free()
 	joint = PinJoint3D.new()
-	var tt := truck.global_transform
-	var t := _free_pose(tt)
-	global_transform = t
+	var fit := pose_behind(truck, [get_rid(), truck.get_rid()])
+	var t: Transform3D = fit.pose
+	# Steht doch etwas im Weg, bleibt der Kasten durchlässig, bis er frei ist. Sonst schleudert ihn die Physik weg.
+	_box.disabled = not fit.free
+	var space := get_world_3d().direct_space_state
+	var hitch := truck.global_transform * HITCH
+	for k in 3:
+		# Feder gleich ins Gleichgewicht: messen, dann um die Kupplung nachstellen
+		global_transform = t
+		for w in wheels:
+			w.hub = -0.08
+			w.contact = true
+			_suspension(w, space, t.basis.y, 1.0)
+		if k < 2:
+			var d0 := wheels[0].hub + 0.007
+			var d1 := wheels[1].hub + 0.007
+			var bs := t.basis.rotated(t.basis.x, -(d0 + d1) * 0.5 / 2.06)
+			bs = bs.rotated(t.basis.z, (d1 - d0) / 1.8).orthonormalized()
+			t = Transform3D(bs, hitch - bs * TONGUE)
 	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, t)
 	linear_velocity = truck.linear_velocity
 	angular_velocity = Vector3.ZERO
 	_prev_v = linear_velocity
+	_accel = Vector3.ZERO
+	shake = 0.0
 	_warm = 0
 	for w in wheels:
 		w.omega = 0.0
 		w.zx = 0.0
 		w.zy = 0.0
-		w.hub = -0.08
 	get_parent().add_child(joint)
-	joint.global_position = tt * HITCH
+	joint.global_position = hitch
 	joint.node_a = joint.get_path_to(truck)
 	joint.node_b = joint.get_path_to(self)
 	reset_physics_interpolation()
 
 
-## Gerade hinter dem Auto oder, falls dort etwas steht, schräg daran vorbei.
-func _free_pose(tt: Transform3D) -> Transform3D:
+## Lage hinter dem Auto: Kupplung auf Kupplung, beide Räder auf dem Boden. Gerade oder,
+## falls dort etwas steht, schräg daran vorbei. {"pose": Transform3D, "free": bool}
+static func pose_behind(tr: Truck, exclude: Array[RID]) -> Dictionary:
 	var q := PhysicsShapeQueryParameters3D.new()
 	var b := BoxShape3D.new()
-	b.size = Vector3(2.0, 0.6, 2.6)
+	b.size = Vector3(1.9, 0.5, 2.7)
 	q.shape = b
-	q.exclude = [get_rid(), truck.get_rid()]
-	var space := get_world_3d().direct_space_state
-	for a: float in [0.0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]:
-		var bs := Basis(Vector3.UP, a)
-		var t := tt * Transform3D(bs, HITCH - bs * TONGUE)
-		q.transform = t * Transform3D(Basis.IDENTITY, Vector3(0, 0.65, 0.05))
+	q.exclude = exclude
+	var space := tr.get_world_3d().direct_space_state
+	var first := {}
+	for a: float in [0.0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.9, -0.9]:
+		var t := _on_ground(tr.global_transform, a, space, exclude)
+		q.transform = t * Transform3D(Basis.IDENTITY, Vector3(0, 0.68, 0.05))
 		if space.intersect_shape(q, 1).is_empty():
-			return t
-	return tt * Transform3D(Basis.IDENTITY, HITCH - TONGUE)
+			return {"pose": t, "free": true}
+		if first.is_empty():
+			first = {"pose": t, "free": false}
+	return first
+
+
+static func _on_ground(tt: Transform3D, yaw: float, space: PhysicsDirectSpaceState3D, exclude: Array[RID]) -> Transform3D:
+	var hitch := tt * HITCH
+	var back := tt.basis.z.rotated(Vector3.UP, yaw)
+	back.y = 0.0
+	back = back.normalized()
+	var side := Vector3.UP.cross(back).normalized()
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.exclude = exclude
+	var bs := Basis(side, Vector3.UP, back)
+	for k in 3:
+		var axle := hitch - bs * TONGUE
+		var h := [0.0, 0.0]
+		for i in 2:
+			var p := axle + bs.x * (0.9 if i == 1 else -0.9)
+			ray.from = Vector3(p.x, hitch.y + 1.2, p.z)
+			ray.to = ray.from + Vector3.DOWN * 5.0
+			var hit := space.intersect_ray(ray)
+			h[i] = (hit.position as Vector3).y if not hit.is_empty() else hitch.y - 0.6
+		var roll := clampf(atan2(float(h[1]) - float(h[0]), 1.8), -0.45, 0.45)
+		var x := (side * cos(roll) + Vector3.UP * sin(roll)).normalized()
+		# Höhe der Achse über dem Boden, daraus die Neigung um die Kupplung
+		var rise := (float(h[0]) + float(h[1])) * 0.5 + TruckWheel.R / cos(roll) - hitch.y
+		var l := Vector2(TONGUE.y, TONGUE.z).length()
+		var pitch := asin(clampf(rise / l, -0.6, 0.6)) + atan2(TONGUE.y, -TONGUE.z)
+		var z := (back * cos(pitch) + Vector3.UP * sin(pitch)).normalized()
+		x = (x - z * x.dot(z)).normalized()
+		bs = Basis(x, z.cross(x), z)
+	return Transform3D(bs, hitch - bs * TONGUE)
+
+
+func _clear_box() -> void:
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _box.shape
+	q.transform = global_transform * _box.transform
+	q.exclude = [get_rid(), truck.get_rid()]
+	_box.disabled = not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 func unhook() -> void:
 	joint.queue_free()
 	freeze = true
+	if truck != null:
+		remove_collision_exception_with(truck)
 	truck = null
 	add_to_group("leftover")
 
 
 func tipped() -> bool:
 	return global_basis.y.y < 0.35
+
+
+## Kurz nach dem Ankuppeln zählt kein Rütteln
+func settled() -> bool:
+	return _warm > 240
 
 
 ## Abstand der beiden Kupplungshälften, für Tests
@@ -135,7 +201,7 @@ func _physics_process(dt: float) -> void:
 		w.fx = 0.0
 		w.fy = 0.0
 		# Auflaufbremse: bremst mit dem Zugwagen mit
-		w.brake = truck.wheels[2].brake * 0.45
+		w.brake = truck.brake_cmd * 0.45
 		if w.contact:
 			var sp: Array = Truck.SURF[w.surface]
 			w.right = (-global_basis.z).cross(w.normal).normalized()
@@ -159,10 +225,12 @@ func _physics_process(dt: float) -> void:
 		w.angle = fmod(w.angle + w.omega * dt, TAU)
 	_limit_yaw()
 	_warm += 1
+	if _box.disabled and _warm % 12 == 0:
+		_clear_box()
 	var a := (linear_velocity - _prev_v) / dt
 	_prev_v = linear_velocity
 	_accel = _accel.lerp(a, 1.0 - exp(-dt / 0.05))
-	shake = lerpf(shake, _accel.length(), 1.0 - exp(-dt / 0.6)) if _warm > 120 else 0.0
+	shake = lerpf(shake, Truck.rattle_of(_accel, global_basis.y), 1.0 - exp(-dt / 0.6)) if settled() else 0.0
 
 
 ## Verhindert, dass sich der Anhänger beim Rangieren ins Auto dreht.
@@ -171,7 +239,7 @@ func _limit_yaw() -> void:
 	var yaw := (-truck.global_basis.z).signed_angle_to(-global_basis.z, up)
 	if absf(yaw) > MAX_YAW and not tipped():
 		var rate := (angular_velocity - truck.angular_velocity).dot(up)
-		var m := clampf(-(yaw - signf(yaw) * MAX_YAW) * 60000.0 - rate * 6000.0, -16000.0, 16000.0)
+		var m := clampf(-(yaw - signf(yaw) * MAX_YAW) * 60000.0 - rate * 8000.0, -28000.0, 28000.0)
 		apply_torque(up * m)
 		truck.apply_torque(-up * m)
 

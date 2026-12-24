@@ -33,7 +33,9 @@ void vertex() {
 
 void fragment() {
 	vec3 c = COLOR.rgb;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 	c = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThan(c, vec3(0.04045)));
+#endif
 	float n = noise(lp * 5.0) * 0.6 + noise(lp * 17.0) * 0.4;
 	float low = 1.0 - smoothstep(0.10, 1.0, lp.y);
 	float up = clamp(ln.y, 0.0, 1.0) * 0.35;

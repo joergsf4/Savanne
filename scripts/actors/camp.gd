@@ -13,20 +13,36 @@ func setup(w: WorldGen, sd: int) -> void:
 	add_to_group("smoke")
 	var k := MeshKit.new()
 	var canvas := Color(0.42, 0.43, 0.28)
-	# Zelt
+	# Zelt: durchhängende Bahnen, Stangen, Leinen, vorn offen
 	for sx: float in [-1.0, 1.0]:
+		for i in 4:
+			var z0 := -1.4 + i * 0.7
+			var z1 := z0 + 0.7
+			var h0 := 1.75 - 0.10 * sin(PI * i / 4.0)
+			var h1 := 1.75 - 0.10 * sin(PI * (i + 1) / 4.0)
+			var c := canvas.darkened(0.06 * (i % 2))
+			for s: float in [1.0, -1.0]:
+				k.quad_n(Vector3(sx * 1.25, 0, z0), Vector3(sx * 1.25, 0, z1), Vector3(sx * 0.58, 0.86, z1), Vector3(sx * 0.58, 0.86, z0), c if s > 0.0 else canvas.darkened(0.45), Vector3(sx, 0.7, 0) * s)
+				k.quad_n(Vector3(sx * 0.58, 0.86, z0), Vector3(sx * 0.58, 0.86, z1), Vector3(0, h1, z1), Vector3(0, h0, z0), c.lightened(0.05) if s > 0.0 else canvas.darkened(0.45), Vector3(sx, 0.6, 0) * s)
 		for s: float in [1.0, -1.0]:
-			k.quad_n(Vector3(sx * 1.25, 0, -1.4), Vector3(sx * 1.25, 0, 1.4), Vector3(0, 1.75, 1.4), Vector3(0, 1.75, -1.4), canvas if s > 0.0 else canvas.darkened(0.35), Vector3(sx, 0.7, 0) * s)
+			k.tri_n(Vector3(sx * 1.24, 0, -1.41), Vector3(0, 1.74, -1.41), Vector3(sx * 0.78, 0, -1.62), canvas.darkened(0.12), Vector3(0, 0, s))
+		k.cyl(Vector3(0, 0, sx * 1.43), Vector3(0, 1.86, sx * 1.43), 0.03, 0.025, Models.WOOD, 5)
+		for z: float in [-1.35, 1.35]:
+			k.cyl(Vector3(sx * 0.60, 0.88, z), Vector3(sx * 1.85, 0.02, z * 1.25), 0.010, 0.010, Color(0.70, 0.64, 0.50), 3)
+			k.cyl(Vector3(sx * 1.82, -0.1, z * 1.25), Vector3(sx * 1.90, 0.14, z * 1.25), 0.020, 0.016, Models.WOOD, 4)
+	k.box(Vector3(0.62, 0.66, 0.3), Vector3(0.36, 0.02, 0.34), canvas.lightened(0.14), Vector3(0, 0, -0.91))
 	for s: float in [1.0, -1.0]:
 		k.tri_n(Vector3(-1.25, 0, 1.4), Vector3(1.25, 0, 1.4), Vector3(0, 1.75, 1.4), canvas.darkened(0.15), Vector3(0, 0, s))
+	k.box(Vector3(0.3, 0.06, 0.1), Vector3(0.7, 0.10, 1.9), Color(0.44, 0.34, 0.24))
+	k.cyl(Vector3(-0.05, 0.17, 0.85), Vector3(0.65, 0.17, 0.85), 0.11, 0.11, Color(0.52, 0.30, 0.20), 7)
 	_part(k.instance(), Vector3(-3.6, 0, 1.5), 0.5)
 	# Feuerstelle
 	var f := MeshKit.new()
 	for i in 8:
 		f.blob(Vector3(cos(TAU * i / 8.0) * 0.5, 0.06, sin(TAU * i / 8.0) * 0.5), Vector3(0.16, 0.13, 0.16), Color(0.45, 0.42, 0.40), 6, 4, 0.1, i)
-	for i in 3:
-		f.cyl(Vector3(cos(i * 2.1) * 0.4, 0.05, sin(i * 2.1) * 0.4), Vector3(-cos(i * 2.1) * 0.1, 0.35, -sin(i * 2.1) * 0.1), 0.06, 0.05, Models.WOOD.darkened(0.3), 5)
+	Campfire.sticks(f)
 	f.blob(Vector3(0, 0.22, 0), Vector3(0.16, 0.24, 0.16), Color(1.0, 0.55, 0.12), 6, 4, 0.15, 3)
+	Campfire.tripod(f)
 	_part(f.instance(), Vector3.ZERO, 0.0)
 	var glow := OmniLight3D.new()
 	glow.light_color = Color(1.0, 0.55, 0.22)
@@ -36,13 +52,26 @@ func setup(w: WorldGen, sd: int) -> void:
 	_part(_smoke(), Vector3(0, 0.6, 0), 0.0)
 	# Käfig und Kisten
 	var c := MeshKit.new()
-	c.box(Vector3(0, 0.05, 0), Vector3(1.5, 0.1, 1.1), Models.WOOD)
-	c.box(Vector3(0, 1.0, 0), Vector3(1.5, 0.08, 1.1), Models.WOOD)
-	for i in 7:
+	var wood := Models.WOOD
+	for i in 5:
+		c.box(Vector3(0, 0.05, -0.44 + i * 0.22), Vector3(1.5, 0.08, 0.20), wood.lightened(0.05 * (i % 3)))
+		c.box(Vector3(0, 1.02, -0.44 + i * 0.22), Vector3(1.5, 0.05, 0.19), wood.lightened(0.05 * ((i + 1) % 3)))
+	for sx: float in [-1.0, 1.0]:
 		for z: float in [-0.52, 0.52]:
-			c.cyl(Vector3(-0.7 + i * 0.233, 0.1, z), Vector3(-0.7 + i * 0.233, 0.98, z), 0.02, 0.02, Models.STEEL, 5)
-	c.box(Vector3(1.5, 0.25, 0.2), Vector3(0.8, 0.5, 0.6), Models.WOOD.lightened(0.1))
-	c.box(Vector3(1.6, 0.62, 0.2), Vector3(0.5, 0.24, 0.5), Models.WOOD.darkened(0.1))
+			c.box(Vector3(sx * 0.72, 0.53, z), Vector3(0.08, 1.0, 0.08), wood.darkened(0.1))
+		c.box(Vector3(sx * 0.72, 0.53, 0), Vector3(0.03, 0.05, 1.0), Models.STEEL.darkened(0.2))
+	for i in 11:
+		for z: float in [-0.52, 0.52]:
+			c.cyl(Vector3(-0.60 + i * 0.12, 0.1, z), Vector3(-0.60 + i * 0.12, 0.98, z), 0.014, 0.014, Models.STEEL, 4)
+	for i in 7:
+		for sx: float in [-0.72, 0.72]:
+			c.cyl(Vector3(sx, 0.1, -0.40 + i * 0.133), Vector3(sx, 0.98, -0.40 + i * 0.133), 0.014, 0.014, Models.STEEL, 4)
+	c.box(Vector3(0.52, 0.55, -0.57), Vector3(0.12, 0.14, 0.05), Color(0.72, 0.56, 0.22))
+	c.blob(Vector3(-0.1, 0.13, 0.05), Vector3(0.45, 0.06, 0.32), Color(0.76, 0.62, 0.32), 7, 3, 0.2, 6)
+	Buildings.crate(c, Vector3(0.8, 0.5, 0.6), wood.lightened(0.12), Vector3(1.5, 0, 0.2))
+	Buildings.crate(c, Vector3(0.5, 0.26, 0.5), wood.darkened(0.05), Vector3(1.6, 0.5, 0.2))
+	Buildings.stamp(c, "barrel1", Buildings.at(1.45, 0, -0.55, 0.4, 0.9))
+	c.bevel(Vector3(0.96, 0.22, -0.15), Vector3(0.18, 0.42, 0.32), 0.03, Color(0.34, 0.38, 0.24))
 	_part(c.instance(), Vector3(3.2, 0, 1.6), -0.4)
 	_part(PoacherCar.model(), Vector3(1.2, 0, 5.2), 1.3)
 	for i in 3:
@@ -66,6 +95,15 @@ func place(p: Vector3) -> void:
 		var o: Vector3 = q[1]
 		var g := world.ground(p.x + o.x, p.z + o.z)
 		(q[0] as Node3D).global_position = Vector3(g.x, g.y + o.y, g.z)
+
+
+## Hindernisse für Leute zu Fuß: Feuer, Zelt, Käfig, Auto
+func obstacles() -> Array:
+	var o: Array = []
+	for q: Array in [[Vector2.ZERO, Vector2.ZERO, 0.75], [Vector2(-4.1, 0.7), Vector2(-3.1, 2.3), 1.3], [Vector2(3.0, 1.5), Vector2(4.6, 2.3), 0.9], [Vector2(-0.1, 4.9), Vector2(2.5, 5.5), 1.2]]:
+		var c := Vector2(global_position.x, global_position.z)
+		o.append([c + q[0], c + q[1], q[2]])
+	return o
 
 
 func surrender() -> void:

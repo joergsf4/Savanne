@@ -14,6 +14,10 @@ var _font: Font
 var _banner := {}
 var _dash: Dashboard
 var _fuel_warned := false
+var _step := ""                 ## Auftrag und Schritt, zuletzt groß gezeigt
+var _step_t := 0.0             ## so lange bleibt die Auftragstafel ausführlich
+var _state_t := 0.0            ## nach einem Schaden den Zustand kurz zeigen
+var _state := -1.0
 
 
 func _ready() -> void:
@@ -41,15 +45,15 @@ func _process(dt: float) -> void:
 		_banner.l = float(_banner.l) - dt
 		if float(_banner.l) <= 0.0:
 			_banner = {}
-	_dash.visible = Game.playing
-	# Im Cockpit laufen die echten Instrumente, das HUD macht sich klein
-	_dash.pivot_offset = _dash.size
-	_dash.scale = Vector2.ONE * (0.66 if cam != null and is_instance_valid(cam) and cam.mode == 2 else 1.0)
-	_dash.position = Vector2.ZERO
-	if Game.touch:
-		# Unten rechts liegen die Pedale, also in die Mitte
-		_dash.scale *= 0.65 * Game.text_scale
-		_dash.position.x = -(size.x * 0.5 - 235.0 * _dash.scale.x)
+	# Im Cockpit zeigen die echten Instrumente alles, auf dem Handy eine schmale Leiste
+	_dash.visible = Game.playing and not Game.touch and (cam == null or not is_instance_valid(cam) or cam.mode != 2)
+	_step_t -= dt
+	_state_t -= dt
+	if is_instance_valid(truck):
+		if _state >= 0.0 and truck.condition < _state - 0.5:
+			_state_t = 5.0
+		if _state < 0.0 or absf(truck.condition - _state) > 0.5:
+			_state = truck.condition
 	_watch_fuel()
 	queue_redraw()
 
@@ -89,7 +93,10 @@ func _draw() -> void:
 	zones.clear()
 	if truck == null or not is_instance_valid(truck) or not Game.playing:
 		return
-	_status()
+	if Game.touch:
+		_strip()
+	else:
+		_status()
 	_compass()
 	_quest()
 	_radio()
@@ -115,8 +122,67 @@ func _status() -> void:
 	_unzoom()
 
 
+func _strip_w() -> float:
+	var d := truck.dt_train
+	return 300.0 if truck.winch.attached or d.mode != Drivetrain.Mode.H4 or d.lock > 0 else 244.0
+
+
+## Fläche der schmalen Fahranzeige unten in der Mitte, zwischen Lenkrad und Pedalen
+func strip_rect() -> Rect2:
+	var w := _strip_w() * Game.text_scale
+	var h := 44.0 * Game.text_scale
+	return Rect2(size.x * 0.5 - w * 0.5, size.y - 14.0 - h, w, h)
+
+
+## Handy: Tempo, Gang und Tank; alles andere nur, wenn es gerade zählt
+func _strip() -> void:
+	var r := strip_rect()
+	zones.append([r, "tools"])
+	_zoom(r.position)
+	var w := _strip_w()
+	_box(Rect2(0, 0, w, 44), Color(0.13, 0.08, 0.04, 0.55))
+	_txt(Vector2(8, 34), str(roundi(truck.speed_kmh())), 34, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 62)
+	_txt(Vector2(75, 33), "km/h", 14, Color(1, 1, 1, 0.65))
+	var d := truck.dt_train
+	_txt(Vector2(112, 31), d.gear_name(), 22, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 24)
+	# Was vom Üblichen abweicht
+	var chips: Array[String] = []
+	if d.mode != Drivetrain.Mode.H4:
+		chips.append(d.mode_name())
+	if d.lock > 0:
+		chips.append(["", "M", "M+H"][d.lock])
+	var x := 141.0
+	for c in chips:
+		_txt(Vector2(x, 28), c, 14, Color(0.65, 0.92, 0.55))
+		x += _font.get_string_size(c, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 7.0
+	var red := Color(1.0, 0.42, 0.28)
+	if truck.winch.attached:
+		var t := truck.winch.shown / maxf(truck.winch.max_force(), 1.0)
+		_meter(Vector2(204, 10), 84.0, t, red if t > 0.85 else UiKit.GOLD, "")
+		_txt(Vector2(204, 36), ("%.1f t  %.0f m" % [truck.winch.shown / 9810.0, truck.winch.length]).replace(".", ","), 14)
+	else:
+		var f := truck.fuel / truck.tank_size()
+		var low := f < Dashboard.LOW_FUEL
+		var worn := truck.condition < 60.0 or _state_t > 0.0
+		var on := not low or Time.get_ticks_msec() % 1000 < 600
+		_meter(Vector2(w - 74.0, 9 if worn else 18), 62.0, f, red if low else UiKit.PAPER, "pump" if on else "")
+		if worn:
+			_meter(Vector2(w - 74.0, 27), 62.0, truck.condition / 100.0, red if truck.condition < 35.0 else UiKit.PAPER, "wrench")
+	_unzoom()
+
+
+## Kleiner Balken mit Zeichen davor
+func _meter(p: Vector2, w: float, v: float, c: Color, icon: String) -> void:
+	draw_style_box(UiKit.style(Color(1, 1, 1, 0.2), 4, 0), Rect2(p, Vector2(w, 8)))
+	draw_style_box(UiKit.style(c, 4, 0), Rect2(p, Vector2(maxf(w * clampf(v, 0, 1), 5.0), 8)))
+	if icon == "pump":
+		UiKit.draw_pump(self, p + Vector2(-13, 4), 8.0, c)
+	elif icon == "wrench":
+		UiKit.draw_wrench(self, p + Vector2(-13, 4), 8.0, c)
+
+
 func _compass() -> void:
-	var w := 340.0 / Game.text_scale if Game.touch else 460.0
+	var w := 300.0 / Game.text_scale if Game.touch else 460.0
 	_zoom(Vector2(size.x * 0.5, 20))
 	var o := Vector2(-w * 0.5, 0)
 	_box(Rect2(o, Vector2(w, 40)))
@@ -143,18 +209,21 @@ func _compass() -> void:
 		var c := o + Vector2(w * 0.5 + x, 42)
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(8, 6), c + Vector2(-8, 6)]), UiKit.GOLD)
 		var dist := Vector2(d.x, d.z).length()
+		if Game.touch:
+			var dw := _font.get_string_size(UiKit.dist(dist), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 12.0
+			_box(Rect2(c + Vector2(-dw * 0.5, 9), Vector2(dw, 20)), Color(0.13, 0.08, 0.04, 0.55))
 		_txt(c + Vector2(-50, 24), UiKit.dist(dist), 15, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 100)
 	_unzoom()
 
 
 ## Ecke unter der Statustafel
 func _corner() -> Vector2:
-	return Vector2(20, 34.0 + 62.0 * Game.text_scale)
+	return Vector2(20, 18.0 if Game.touch else 34.0 + 62.0 * Game.text_scale)
 
 
-## Vergrößerung, mit der eine Tafel der Höhe h noch über das Lenkrad passt
-func _room(at: Vector2, h: float) -> float:
-	return minf(Game.text_scale, (size.y - 246.0 - at.y) / h) if Game.touch else 1.0
+## Vergrößerung, mit der eine Tafel noch über das Lenkrad und neben den Kompass passt
+func _room(at: Vector2, w: float, h: float) -> float:
+	return minf(Game.text_scale, minf((size.y - 246.0 - at.y) / h, (size.x * 0.5 - 162.0 - at.x) / w)) if Game.touch else 1.0
 
 
 func _quest() -> void:
@@ -167,7 +236,15 @@ func _quest() -> void:
 	var st: String = q.step().get("text", "")
 	var th := _font.get_multiline_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17).y
 	var extra := (34.0 if not q.cargo.is_empty() else 0.0) + (24.0 if q.time_left >= 0.0 else 0.0)
-	var k := _room(at, 72.0 + th + extra)
+	if Game.touch:
+		var key := "%s %d" % [q.title, q.idx]
+		if key != _step:
+			_step = key
+			_step_t = 8.0
+		if _step_t <= 0.0:
+			_quest_small(q, st, at, w, th)
+			return
+	var k := _room(at, w, 72.0 + th + extra)
 	_zoom(at, k)
 	_box(Rect2(o, Vector2(w, 72 + th + extra)))
 	_txt(o + Vector2(14, 62 + th + extra), "%s     Schritt %d von %d" % ["Antippen: Tagebuch" if Game.touch else Game.glyph("journal") + " Tagebuch", q.idx + 1, q.steps.size()], 14, Color(1, 1, 1, 0.6))
@@ -181,7 +258,27 @@ func _quest() -> void:
 		y += 24.0
 	if not q.cargo.is_empty():
 		var v: float = q.cargo.q
-		_bar(o + Vector2(14, y + 12), w - 28, v, Color(0.55, 0.78, 0.45) if v > 0.6 else Color(0.95, 0.5, 0.25), ("Wohlbefinden: " if q.cargo.people else "Fracht: ") + str(q.cargo.name), "sanfter fahren!" if truck.shake > float(q.cargo.limit) else "%d %%" % int(v * 100))
+		_bar(o + Vector2(14, y + 12), w - 28, v, Color(0.55, 0.78, 0.45) if v > 0.6 else Color(0.95, 0.5, 0.25), ("Wohlbefinden: " if q.cargo.people else "Fracht: ") + str(q.cargo.name), quests.cargo_note())
+	_unzoom()
+
+
+## Unterwegs reichen Aufgabe, Restzeit und Frachtbalken
+func _quest_small(q: Quest, st: String, at: Vector2, w: float, th: float) -> void:
+	var timed := q.time_left >= 0.0
+	var h := 18.0 + th + (24.0 if timed else 0.0) + (12.0 if not q.cargo.is_empty() else 0.0)
+	var k := _room(at, w, h)
+	_zoom(at, k)
+	_box(Rect2(0, 0, w, h), Color(0.13, 0.08, 0.04, 0.5))
+	draw_multiline_string(_font, Vector2(14, 25), st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17)
+	var y := 13.0 + th
+	if timed:
+		_txt(Vector2(14, y + 17), "Zeit abgelaufen" if q.late else "Noch %d:%02d" % [int(q.time_left) / 60, int(q.time_left) % 60], 17, Color(1, 0.45, 0.3) if q.time_left < 45.0 else UiKit.GOLD)
+		y += 24.0
+	if not q.cargo.is_empty():
+		var v: float = q.cargo.q
+		draw_rect(Rect2(14, y + 3, w - 28, 6), Color(1, 1, 1, 0.18))
+		draw_rect(Rect2(14, y + 3, (w - 28) * clampf(v, 0, 1), 6), Color(0.55, 0.78, 0.45) if v > 0.6 else Color(0.95, 0.5, 0.25))
+	zones.append([Rect2(at, Vector2(w, h) * k), "journal"])
 	_unzoom()
 
 
@@ -210,6 +307,10 @@ func fade_banner() -> void:
 		_banner["l"] = minf(float(_banner.l), 0.4)
 
 
+func _banner_h() -> float:
+	return 74.0 + (_banner.lines as Array).size() * 28.0 * Game.text_scale
+
+
 func _prompts() -> void:
 	var p := ""
 	var act := ""
@@ -225,10 +326,11 @@ func _prompts() -> void:
 	elif truck.fuel <= 0.0:
 		act = "pause"
 		p = "Tank leer: %s Pause, dann abschleppen lassen" % Game.glyph("pause")
-	var cy := size.y - (225.0 * 0.65 * Game.text_scale + 34.0 if Game.touch else 110.0)
+	var cy := strip_rect().position.y - 32.0 if Game.touch else size.y - 110.0
 	var ts := Game.text_scale
 	if p != "":
-		var fs := UiKit.fit(p, UiKit.fs(22), size.x - 400.0)
+		# Zwischen Lenkrad und Bremse bleiben
+		var fs := UiKit.fit(p, UiKit.fs(22), size.x - (600.0 if Game.touch else 400.0))
 		var w := _font.get_string_size(p, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 44
 		var pr := Rect2(size.x * 0.5 - w * 0.5, cy - 30, w, 44)
 		if Game.touch and act != "":
@@ -240,20 +342,30 @@ func _prompts() -> void:
 		_txt(Vector2(size.x * 0.5 - w * 0.5, cy), p, fs, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, w)
 		if quests.hold > 0.0:
 			draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 8, cy + 6, (w - 16) * clampf(quests.hold, 0, 1), 5), UiKit.GOLD)
-	var y := cy - 60.0 - 8.0 * (ts - 1.0)
+	var y := cy - 60.0
+	if Game.touch:
+		# Oben unter dem Kompass, damit das Auto frei bleibt
+		y = 112.0 + 22.0 * ts
+		if not _banner.is_empty():
+			y += _banner_h() + 10.0
+		elif radio != null and radio.shown > 0.0:
+			y += 76.0 * ts + 10.0
 	for i in range(_toasts.size() - 1, -1, -1):
 		var t := _toasts[i]
 		var a := clampf(float(t.l), 0, 1)
 		var w := _font.get_string_size(t.t, HORIZONTAL_ALIGNMENT_LEFT, -1, UiKit.fs(18)).x + 32
-		_box(Rect2(size.x * 0.5 - w * 0.5, y - 22 * ts, w, 32 * ts), Color(0.13, 0.08, 0.04, 0.55 * a))
-		_txt(Vector2(size.x * 0.5 - w * 0.5, y), t.t, UiKit.fs(18), Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_CENTER, w)
-		y -= 38.0 * ts
+		var x := size.x * 0.5 - w * 0.5
+		if Game.touch and (quests.active != null or quests.radio != null):
+			x = maxf(x, size.x * 0.5 - 134.0)      # links steht eine Tafel
+		_box(Rect2(x, y - 22 * ts, w, 32 * ts), Color(0.13, 0.08, 0.04, 0.55 * a))
+		_txt(Vector2(x, y), t.t, UiKit.fs(18), Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_CENTER, w)
+		y += 38.0 * ts if Game.touch else -38.0
 	if quests.radio != null:
 		# Ohne laufenden Auftrag ist links Platz, rechts liegen beim Tippen die Knöpfe
 		var at := _corner() if Game.touch else Vector2(size.x - 440, 20)
 		var o := Vector2.ZERO
 		var th := _font.get_multiline_string_size(quests.radio.text, HORIZONTAL_ALIGNMENT_LEFT, 392, 17).y
-		var k := _room(at, 128.0 + th)
+		var k := _room(at, 420.0, 128.0 + th)
 		_zoom(at, k)
 		_box(Rect2(o, Vector2(420, (128.0 if Game.touch else 96.0) + th)), Color(0.25, 0.12, 0.05, 0.85))
 		_txt(o + Vector2(14, 28), "Funkspruch: " + quests.radio.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 392)
@@ -271,10 +383,10 @@ func _prompts() -> void:
 	if not _banner.is_empty():
 		var a := clampf(float(_banner.l), 0, 1)
 		var lines: Array = _banner.lines
-		var bw := 720.0 if Game.touch else 580.0
+		var bw := 660.0 if Game.touch else 580.0
 		var lh := 28.0 * ts
-		var h := 74.0 + lines.size() * lh
-		var r := Rect2(size.x * 0.5 - bw * 0.5, minf(size.y * 0.26, cy - 46.0 - h) if Game.touch else size.y * 0.26, bw, h)
+		var h := _banner_h()
+		var r := Rect2(size.x * 0.5 - bw * 0.5, 112.0 if Game.touch else size.y * 0.26, bw, h)
 		_box(r, Color(0.97, 0.91, 0.78, 0.94 * a))
 		_txt(r.position + Vector2(0, 44), _banner.title, 28, Color(UiKit.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, bw)
 		for i in lines.size():

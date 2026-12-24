@@ -6,6 +6,9 @@ signal finished(q: Quest, pay: int, quality: float)
 signal started(q: Quest)
 signal radio_call(q: Quest)
 signal stepped
+signal well_done(village: String)
+
+const WEAR := 0.014         ## Schaden je Sekunde und m/s² über der Schwelle
 
 var world: WorldGen
 var factory: QuestFactory
@@ -19,7 +22,11 @@ var radio: Quest
 var radio_t := 0.0
 var stress := 0.0
 var salts: Dictionary = {}
-var _crew: Array[Person] = []
+var arrest: Arrest
+var settlements: Array[Settlement] = []
+var _crates := 0
+var _lost := 0.0               ## Sekunden ohne Anschluss an den Fluchtwagen
+var _grace := 0.0              ## Schonzeit beim Anschleichen
 var _next_radio := 170.0
 var _cache: Dictionary = {}
 var _mark: Node3D              ## Ring und Pfeil am Ziel
@@ -32,17 +39,131 @@ func setup(w: WorldGen, yards: Dictionary) -> void:
 	factory = QuestFactory.new(w, yards)
 
 
+## Aushang am Brett. Er wechselt täglich und nach jedem angenommenen Auftrag.
 func offers_for(place: Dictionary) -> Array[Quest]:
-	if not _cache.has(place.id):
-		_cache[place.id] = factory.offers(place, int(salts.get(place.id, 0)))
-	return _cache[place.id]
+	var salt := int(salts.get(place.id, 0))
+	var n := intro()
+	var pr := project()
+	var night: bool = place.kind == "village" and (Game.clock > 17.0 or Game.clock < 4.0) and int(salts.get("night", 0)) != _evening()
+	# Was gerade läuft, hängt nicht noch einmal am Brett
+	var busy: String = active.get_meta("extra", active.kind) if active != null else ""
+	if active != null and salts.get("intro_on", false):
+		busy = "intro"
+	var key := [Game.day, salt, n, pr, night, busy]
+	var c: Array = _cache.get(place.id, [])
+	if not c.is_empty() and c[0] == key:
+		return c[1]
+	var out: Array[Quest] = []
+	if n < 3 and busy != "intro":
+		_extra(out, factory.intro(place, n), "intro")
+	elif n >= 3:
+		if night:
+			factory.rng.seed = hash([world.seed_value, place.id, _evening(), "vermisst"])
+			_extra(out, factory.make("search", place), "night")
+		if not pr.is_empty() and pr.stage < 3 and busy != "project":
+			factory.rng.seed = hash([world.seed_value, "brunnen", pr.id, pr.stage])
+			var q := factory.make("project", world.places[pr.id], pr.stage)
+			var src: Vector3 = q.steps[0].pos
+			if place.id == pr.id or WorldGen.flat_dist(src, place.pos) < float(place.r):
+				q.place = place.id
+				_extra(out, q, "project")
+	for q in factory.offers(place, salt + Game.day * 131):
+		if out.size() < 3:
+			out.append(q)
+	_cache[place.id] = [key, out]
+	return out
+
+
+func _extra(out: Array[Quest], q: Quest, what: String) -> void:
+	if q != null:
+		q.set_meta("extra", what)
+		out.append(q)
+
+
+## Nach Mitternacht gehört die Nacht noch zum Vortag.
+func _evening() -> int:
+	return Game.day if Game.clock > 12.0 else Game.day - 1
+
+
+## Wie viele der drei Einstiegsaufträge erledigt sind
+func intro() -> int:
+	return int(salts.get("intro", 0 if Game.done_count == 0 else 3))
+
+
+## Dorf, das gerade seinen Brunnen baut: {id, name, stage}; {} wenn alle fertig sind
+func project() -> Dictionary:
+	var wells: Dictionary = salts.get("wells", {})
+	var best := {}
+	var bd := INF
+	for p in world.places:
+		var st := int(wells.get(p.id, 0))
+		if p.kind != "village" or st >= WindPump.STAGES:
+			continue
+		var d := WorldGen.flat_dist(p.pos, world.places[0].pos) - st * 1e5
+		if d < bd:
+			bd = d
+			best = {"id": int(p.id), "name": str(p.name), "stage": st}
+	return best
+
+
+func has_well(id: int) -> bool:
+	return int((salts.get("wells", {}) as Dictionary).get(id, 0)) >= WindPump.STAGES
+
+
+func _set_stage(id: int, stage: int) -> void:
+	var wells: Dictionary = salts.get_or_add("wells", {})
+	wells[id] = maxi(int(wells.get(id, 0)), stage)
+	show_wells()
+
+
+## Spende für Pumpe und Windrad: Damit ist der Brunnen fertig, und das Dorf feiert.
+func donate() -> void:
+	var pr := project()
+	if pr.is_empty() or pr.stage != 3 or Game.money < WindPump.COST:
+		return
+	Game.money -= WindPump.COST
+	Game.rep += 20
+	_set_stage(pr.id, WindPump.STAGES)
+	for s in settlements:
+		if int(s.info.id) == pr.id:
+			s.life.celebrate(150.0)
+	Game.sfx("success")
+	Game.journal.append({"state": "done", "kind": "project", "title": "Brunnen für %s" % pr.name, "text": "Ein Tiefbrunnen mit Windrad, gebaut aus deinen Lieferungen.", "place": pr.name, "tasks": ["Ziegel bringen", "Wasser für den Mörtel bringen", "Holz für den Turm bringen", "%d Münzen für Pumpe und Windrad spenden" % WindPump.COST], "idx": 4,
+		"reward": 0, "pay": -WindPump.COST, "quality": 1.0, "thanks": "Das Windrad dreht sich, das Wasser läuft! %s zahlt dir ab jetzt 10 %% mehr." % pr.name, "day": Game.day, "clock": Game.clock})
+	well_done.emit(str(pr.name))
+	Game.save_game()
+
+
+## Baustand aller Brunnen in den Dörfern zeigen
+func show_wells() -> void:
+	var pr := project()
+	var wells: Dictionary = salts.get("wells", {})
+	for s in settlements:
+		var id := int(s.info.id)
+		if int(wells.get(id, 0)) > 0 or id == pr.get("id", -1):
+			s.set_pump(int(wells.get(id, 0)))
+
+
+## Lohn mit Dachträger und dem Dank von Dörfern mit neuem Brunnen
+func pay_of(q: Quest) -> int:
+	var k := 1.25 if q.kind == "delivery" and Game.has_upgrade("rack") else 1.0
+	return int(q.reward * (k + (0.1 if has_well(q.place) else 0.0)))
 
 
 func start(q: Quest) -> void:
+	var what: String = q.get_meta("extra", "")
+	if what == "intro":
+		salts["intro"] = intro()
+	salts["intro_on"] = what == "intro"
+	if what == "night":
+		salts["night"] = _evening()
+	elif what == "" and q in (_cache.get(q.place, [[], []])[1] as Array):
+		# Nur Aufträge vom Brett machen dort Platz für neue, Funksprüche nicht
+		salts[q.place] = int(salts.get(q.place, 0)) + 1
+	q.reward = pay_of(q)
 	active = q
 	radio = null
-	_cache.erase(q.place)
-	salts[q.place] = int(salts.get(q.place, 0)) + 1
+	_lost = 0.0
 	for e: Dictionary in q.entities:
 		_spawn(e)
 	started.emit(q)
@@ -74,9 +195,10 @@ func _clear() -> void:
 	Game.truck.set_extra_mass(0.0)
 	Game.truck.show_cargo("")
 	Game.truck.detach_trailer()
-	for p in _crew:
-		_leave(p)
-	_crew.clear()
+	Game.truck.rush = false
+	if arrest != null:
+		_leave(arrest)
+		arrest = null
 	for id: String in nodes:
 		if is_instance_valid(nodes[id]):
 			_leave(nodes[id])
@@ -106,6 +228,9 @@ func _apply_cargo() -> void:
 		Game.truck.set_extra_mass(0.0 if c.get("out", false) else float(c.mass))
 		if not c.get("out", false):
 			Game.truck.show_crew(c.crew)
+			var who: Array = c.get("caught", [])
+			for i in who.size():
+				Game.truck.show_caught(i, who[i])
 	else:
 		Game.truck.set_extra_mass(c.mass)
 		Game.truck.show_cargo(c.model, int(c.get("seed", -1)), str(c.get("role", "")))
@@ -136,7 +261,9 @@ func target_pos() -> Vector3:
 
 ## Einladen und Abgeben im Hof eines Ortes: großzügiger Umkreis, auch für alte Spielstände
 func _in_yard(s: Dictionary) -> bool:
-	return s.get("t", "") == "act" and s.has("pos") and not s.has("ent") and not s.has("dur")
+	if s.get("t", "") != "act" or not s.has("pos") or s.has("ent"):
+		return false
+	return s.has("yard") or not s.has("dur") or s.has("hitch") or (s.get("do", []) as Array).any(func(a: Array) -> bool: return a[0] == "unload")
 
 
 func _reach(s: Dictionary) -> float:
@@ -230,7 +357,7 @@ func _process(dt: float) -> void:
 	prompt_action = ""
 	_show_mark()
 	for n in get_tree().get_nodes_in_group("leftover"):
-		if (n as Node3D).global_position.distance_to(Game.truck.global_position) > 180.0:
+		if ((n as Herd).center() if n is Herd else (n as Node3D).global_position).distance_to(Game.truck.global_position) > 180.0:
 			n.queue_free()
 	if active == null:
 		_radio(dt)
@@ -265,18 +392,43 @@ func _radio(dt: float) -> void:
 			Game.sfx("radio")
 
 
+## Auf der Jagd zählt nur das Tempo: Anfahrt, Verfolgung und Anhalten ohne Abzug
+func rush() -> bool:
+	if active == null or not active.cargo.has("crew"):
+		return false
+	for i in range(maxi(active.idx - 1, 0), active.steps.size()):
+		if active.steps[i].t in ["chase", "wait"]:
+			return true
+	return false
+
+
+func _rattle() -> float:
+	var tl := Game.truck.trailer
+	return (tl.shake if tl != null else Game.truck.shake) - float(active.cargo.limit)
+
+
+## Hinweis im Balken für Fracht und Fahrgäste
+func cargo_note() -> String:
+	if rush():
+		return "Gib Gas!"
+	if not active.cargo.get("out", false) and _rattle() > 0.0:
+		return "sanfter fahren!"
+	return "%d %%" % int(float(active.cargo.q) * 100.0)
+
+
 func _wear(dt: float) -> void:
+	Game.truck.rush = rush()
 	var c := active.cargo
 	if c.is_empty():
 		return
-	if c.get("out", false):
+	if c.get("out", false) or Game.truck.rush:
 		return
 	var tl := Game.truck.trailer
-	var over := (tl.shake if tl != null else Game.truck.shake) - float(c.limit)
-	if tl != null and tl.tipped():
+	var over := _rattle()
+	if tl != null and tl.settled() and tl.tipped():
 		over += 2.0
 	if over > 0.0:
-		c.q = maxf(float(c.q) - over * dt * 0.02, 0.0)
+		c.q = maxf(float(c.q) - over * dt * WEAR, 0.0)
 
 
 func _step(dt: float) -> void:
@@ -284,6 +436,10 @@ func _step(dt: float) -> void:
 	var t := Game.truck
 	var d := WorldGen.flat_dist(t.global_position, target_pos())
 	match s.t:
+		"act" when s.get("crew", false):
+			_arrest_step(s, d)
+		"act" when arrest != null:
+			_board_step(s, d, dt)
 		"act", "photo":
 			if d > _reach(s):
 				hold = 0.0
@@ -303,8 +459,6 @@ func _step(dt: float) -> void:
 				prompt += " (halten)"
 				if Input.is_action_pressed("interact"):
 					hold += dt / need
-					if s.get("crew", false):
-						_crew_out(s.ent)
 					if hold >= 1.0:
 						_advance()
 				else:
@@ -313,9 +467,9 @@ func _step(dt: float) -> void:
 				_advance()
 		"search":
 			if WorldGen.flat_dist(t.global_position, s.get("real", s.pos)) < float(s.r):
-				if float(s.area) > 0.0:
-					Game.toast("Gefunden!")
 				_advance()
+				if float(s.area) > 0.0:
+					Game.toast("Gefunden! Jetzt ganz langsam" if active != null and active.step().get("t", "") == "calm" else "Gefunden!")
 		"pull":
 			var p := ent_pos(s.ent)
 			var done := false
@@ -335,13 +489,37 @@ func _step(dt: float) -> void:
 			_calm(s, d, dt)
 		"chase":
 			var car := nodes[s.ent] as PoacherCar
-			car.run = car.run or d < 75.0
-			if d < 24.0:
-				hold += dt / float(s.dur)
-			elif d > 60.0:
-				hold = maxf(hold - dt * 0.05, 0.0)
-			prompt = "Dranbleiben! %d %%" % int(hold * 100.0) if d < 24.0 else "Aufholen: %d m Abstand" % int(d)
-			if hold >= 1.0 or car.at_end():
+			if not car.run:
+				if d < 100.0:
+					car.limit = 15.5
+					_crates = 0
+					_lost = 0.0
+					_flee(car, s.ent)
+				else:
+					prompt = "Näher ran: %d m" % int(d)
+				return
+			if d < 30.0:
+				hold += dt / float(s.dur) * (1.3 if d < 18.0 else 1.0)
+				prompt = "Dranbleiben!"
+			elif d < 80.0:
+				prompt = "Aufholen! %d m Abstand" % int(d)
+			else:
+				hold = maxf(hold - dt * 0.03, 0.0)
+				prompt = "Sie hängen dich ab! %d m Abstand" % int(d)
+			if hold > 0.22 * (_crates + 1) and _crates < 3 and d < 45.0:
+				if _crates == 0:
+					Game.toast("Vorsicht, sie werfen Kisten ab!")
+				_crates += 1
+				car.drop_crate()
+			_lost = _lost + dt if d > 130.0 else maxf(_lost - dt, 0.0)
+			if _lost > 15.0 or car.at_end() and d > 80.0:
+				# Kein Scheitern, aber weniger Lohn
+				active.reward = int(active.reward * 0.6)
+				Game.toast("Abgehängt! Aber weit kamen sie nicht, der Motor ist verreckt")
+				car.surrender()
+				_advance()
+			elif hold >= 1.0 or car.at_end() or car.boxed > 2.0 and hold > 0.3:
+				Game.toast("Eingekeilt, sie geben auf!" if car.boxed > 2.0 else "Der Motor kocht, sie halten an!")
 				car.surrender()
 				_advance()
 		"wait":
@@ -364,11 +542,54 @@ func _step(dt: float) -> void:
 				_advance()
 
 
+func _flee(car: PoacherCar, id: String) -> void:
+	for e: Dictionary in active.entities:
+		if e.id != id:
+			continue
+		if car.flee(Game.truck.global_position, e.get("back", PackedVector2Array())):
+			e["path"] = car.path
+		e.erase("back")
+	Game.toast("Sie haben euch gesehen! Hinterher!")
+	Game.sfx("radio")
+
+
+func _arrest_step(s: Dictionary, d: float) -> void:
+	var t := Game.truck
+	if arrest != null:
+		prompt = "Die Wildhüter nehmen die Jäger fest"
+		hold = arrest.progress()
+		if arrest.secured:
+			_advance()
+		return
+	hold = 0.0
+	if d > _reach(s):
+		return
+	var n: Node3D = nodes[s.ent]
+	if t.speed_kmh() > 3.0:
+		prompt = "Anhalten"
+	elif n is Camp or not (n as PoacherCar).people.is_empty():
+		prompt = ("%s %s" % [Game.glyph("interact"), s.prompt]).strip_edges()
+		prompt_action = "interact"
+		if Input.is_action_pressed("interact"):
+			_crew_out(s.ent)
+
+
+func _board_step(s: Dictionary, d: float, dt: float) -> void:
+	var near := d < _reach(s) + 14.0
+	var still := Game.truck.speed_kmh() < 3.0
+	arrest.board(dt, near and still)
+	prompt = "Zurück zu den Wildhütern" if not near else ("Alle steigen ein, kurz warten" if still else "Anhalten, damit alle einsteigen können")
+	if arrest.done:
+		_advance()
+
+
 func _calm(s: Dictionary, d: float, dt: float) -> void:
 	var v := Game.truck.speed_kmh()
 	var top := float(s.get("kmh", 10.0))
 	var near := float(s.get("near", 50.0))
-	if d < near and v > top:
+	if d < near and v > top and _grace < float(s.get("grace", 2.0)):
+		_grace += dt        # erst einmal bremsen dürfen
+	elif d < near and v > top:
 		stress = minf(stress + (v - top) * dt * 0.06, 1.0)
 	else:
 		stress = maxf(stress - dt * 0.10, 0.0)
@@ -397,6 +618,7 @@ func _advance() -> void:
 	var s := active.step()
 	hold = 0.0
 	stress = 0.0
+	_grace = 0.0
 	active.idx += 1
 	stepped.emit()
 	for a: Array in s.get("do", []):
@@ -407,6 +629,8 @@ func _advance() -> void:
 				Game.toast(("%s: angekuppelt" if active.cargo.has("trailer") else "%s: an Bord") % active.cargo.get("name", "Ladung"))
 			"unload":
 				active.set_meta("q", active.cargo.get("q", 1.0))
+				if active.cargo.has("crew"):
+					_hand_over(active.cargo)
 				active.cargo = {}
 				_apply_cargo()
 			"remove":
@@ -419,11 +643,15 @@ func _advance() -> void:
 				if n is Camp or n is PoacherCar:
 					n.call("surrender")
 			"crew_in":
-				for p in _crew:
-					p.queue_free()
-				_crew.clear()
+				if arrest != null:
+					active.cargo["caught"] = arrest.seeds
+					active.cargo["mass"] = float(active.cargo.mass) + 75.0 * arrest.seeds.size()
+					arrest.queue_free()
+					arrest = null
 				active.cargo.erase("out")
 				_apply_cargo()
+			"build":
+				_set_stage(int(a[1]), int(a[2]))
 			"say":
 				Game.toast(a[1])
 			"timer":
@@ -435,35 +663,63 @@ func _advance() -> void:
 		Game.save_game()
 
 
-## Die Wildhüter steigen aus und gehen auf die Wilderer zu.
+## Die Wildhüter steigen aus und nehmen die Jäger fest.
 func _crew_out(id: String) -> void:
-	if active.cargo.get("out", false) and not _crew.is_empty():
-		return
 	active.cargo["out"] = true
 	_apply_cargo()
-	var t := Game.truck
-	var goal := ent_pos(id)
-	var dir := (goal - t.global_position)
-	dir.y = 0.0
-	dir = dir.normalized()
+	Game.sfx("door")
+	var n := nodes[id] as Node3D
+	n.call("surrender")
+	var who: Array[Person] = (n as Camp).people if n is Camp else (n as PoacherCar).people
+	var at: Array[Vector3] = []
 	for i in int(active.cargo.crew):
+		var o := Game.truck.global_transform * Vector3(1.5, 0, 0.1 + 0.9 * i)
+		at.append(world.ground(o.x, o.z))
+	arrest = Arrest.new()
+	add_child(arrest)
+	arrest.global_position = n.global_position
+	arrest.setup(who, n.call("obstacles"), int(active.cargo.crew), at)
+	who.clear()
+
+
+## An der Rangerstation: Die Wildhüter bringen die Festgenommenen ins Haus.
+func _hand_over(c: Dictionary) -> void:
+	var t := Game.truck
+	var home: Settlement
+	for s in settlements:
+		if home == null or WorldGen.flat_dist(s.info.pos, t.global_position) < WorldGen.flat_dist(home.info.pos, t.global_position):
+			home = s
+	if home == null or home.doors.is_empty():
+		return
+	var door := home.doors[0]
+	for q in home.doors:
+		if WorldGen.flat_dist(q, t.global_position) < WorldGen.flat_dist(door, t.global_position):
+			door = q
+	var who: Array = c.get("caught", [])
+	for i in who.size() + int(c.crew):
+		var ranger := i >= who.size()
 		var p := Person.new()
 		add_child(p)
-		p.setup(3 + i * 4, "ranger")
-		var o := t.global_position + t.global_basis.x * (1.6 if i == 0 else -1.6)
+		p.setup(3 + (i - who.size()) * 4 if ranger else int(who[i]), "ranger" if ranger else "poacher")
+		p.pose = "" if ranger else "cuffed"
+		p.pace = 1.5
+		var o := t.global_transform * (Vector3(1.6, 0, 0.1 + 0.9 * (i - who.size())) if ranger else Vector3(-0.8 + 0.8 * i, 0, 2.8 + 0.5 * (i % 2)))
+		o += home.push(o, 0.3)
 		p.global_position = world.ground(o.x, o.z)
-		var side := Vector3(-dir.z, 0, dir.x) * (1.3 if i == 0 else -1.3)
-		p.walk_to(goal - dir * 2.6 + side)
-		_crew.append(p)
+		p.go_inside(door, home)
 
 
 func _finish() -> void:
 	var q := active
 	var quality: float = q.get_meta("q", 1.0)
+	var intro_before := intro()
 	var pay := int(q.reward * (0.4 + 0.6 * quality) * (0.6 if q.late else 1.0))
 	Game.money += pay
 	Game.rep += q.rep if quality > 0.5 and not q.late else maxi(q.rep / 2, 1)
 	Game.done_count += 1
+	if salts.get("intro_on", false):
+		salts["intro_on"] = false
+		salts["intro"] = intro_before + 1
 	_log(q, "late" if q.late else "done", pay, quality)
 	_clear()
 	finished.emit(q, pay, quality)
@@ -482,6 +738,8 @@ func _spawn(e: Dictionary) -> void:
 			per.setup(int(e.get("seed", 1)), str(e.get("role", "")))
 			per.always_wave = true
 			n = per
+		"campfire":
+			n = Campfire.new()
 		"camp":
 			var c := Camp.new()
 			add_child(c)
@@ -520,7 +778,7 @@ func _spawn(e: Dictionary) -> void:
 
 
 func _body(e: Dictionary) -> RigidBody3D:
-	var b := RigidBody3D.new()
+	var b := Mired.new()
 	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	var cs := CollisionShape3D.new()
 	var pm := PhysicsMaterial.new()
@@ -528,11 +786,15 @@ func _body(e: Dictionary) -> RigidBody3D:
 	match e.kind:
 		"log":
 			b.mass = 700.0
-			var c := CylinderShape3D.new()
-			c.radius = 0.38
-			c.height = 7.2
+			# Achtkant statt Zylinder, sonst rollt er am kleinsten Gefälle davon
+			var c := ConvexPolygonShape3D.new()
+			var pts := PackedVector3Array()
+			for i in 8:
+				var a := TAU * (i + 0.5) / 8.0
+				for x: float in [-3.6, 3.6]:
+					pts.append(Vector3(x, sin(a) * 0.38, cos(a) * 0.38))
+			c.points = pts
 			cs.shape = c
-			cs.rotation.z = PI * 0.5
 			b.angular_damp = 3.0
 			b.add_child(Models.log_trunk())
 		"rock":
@@ -543,6 +805,7 @@ func _body(e: Dictionary) -> RigidBody3D:
 			b.add_child(m)
 		"calf":
 			b.mass = 450.0
+			b.hold = 5000.0
 			var x := BoxShape3D.new()
 			x.size = Vector3(0.75, 1.15, 1.5)
 			cs.shape = x
@@ -555,6 +818,7 @@ func _body(e: Dictionary) -> RigidBody3D:
 			b.add_child(calf)
 		_:
 			b.mass = 1250.0
+			b.hold = 5500.0 if e.kind == "stuck" else 0.0
 			var x := BoxShape3D.new()
 			x.size = Vector3(1.55, 0.95, 3.7)
 			cs.shape = x
@@ -589,14 +853,21 @@ func to_dict() -> Dictionary:
 
 func restore(d: Dictionary) -> void:
 	salts = d.get("salts", {})
+	_cache.clear()
+	show_wells()
 	if d.has("active"):
 		active = Quest.from_dict(d.active)
 		for e: Dictionary in active.entities:
 			_spawn(e)
 		_apply_cargo()
-		# Zwischen Festnahme und Einsteigen gespeichert: Wildhüter stehen wieder draußen
 		if active.cargo.get("out", false):
-			for e: Dictionary in active.entities:
-				if e.kind == "camp" or e.kind == "pcar":
-					_crew_out(e.id)
-					(nodes[e.id] as Node).call("surrender")
+			if active.step().get("crew", false):
+				# Mitten in der Festnahme gespeichert: Die Wildhüter sitzen wieder im Auto
+				active.cargo.erase("out")
+				_apply_cargo()
+			else:
+				_crew_out(active.step().get("ent", active.entities[0].id))
+				arrest.skip_to_secured()
+		var s := active.step()
+		if s.get("crew", false) and nodes.get(s.ent) is PoacherCar:
+			(nodes[s.ent] as PoacherCar).surrender()

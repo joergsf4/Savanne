@@ -44,7 +44,8 @@ func _fill() -> void:
 		left.add_child(UiKit.label("Erst den laufenden Auftrag beenden: %s" % Game.quests.active.title, 18))
 	else:
 		for q in Game.quests.offers_for(place):
-			_wide(left, "%s: %s\n%s\nLohn bis %d Münzen" % [QuestFactory.LABELS[q.kind], q.title, q.text, q.reward], _take.bind(q), 540.0)
+			_wide(left, "%s: %s\n%s\nLohn bis %d Münzen" % [QuestFactory.LABELS[q.kind], q.title, q.text, Game.quests.pay_of(q)], _take.bind(q), 540.0)
+	_well(left)
 	right.add_child(UiKit.label("Versorgung", 22))
 	var garage: bool = place.kind == "garage"
 	var pumps: bool = garage or place.kind == "fuel"
@@ -76,6 +77,22 @@ func _fill() -> void:
 		fb.grab_focus()
 	elif not UiKit.focus_first(left):
 		go.grab_focus()
+
+
+## Stand des Dorfprojekts
+func _well(left: VBoxContainer) -> void:
+	var pr := Game.quests.project()
+	if Game.quests.has_well(place.id):
+		left.add_child(UiKit.label("Der neue Brunnen läuft. Aufträge von hier bringen 10 % mehr Lohn.", 16))
+	elif pr.get("id", -1) == int(place.id) and Game.quests.intro() >= 3:
+		left.add_child(UiKit.label("Dorfprojekt: Brunnen mit Windrad", 22))
+		if pr.stage < 3:
+			left.add_child(UiKit.label("%s. Noch zu holen: %s, dann Pumpe und Windrad für %d Münzen." % [["Abgesteckt", "Ziegel sind da", "Fertig gemauert"][pr.stage], ", ".join(["Ziegel", "Wasser für Mörtel", "Holz für den Turm"].slice(pr.stage)), WindPump.COST], 16))
+		else:
+			var b := _wide(left, "%d Münzen für Pumpe und Windrad spenden" % WindPump.COST, func() -> void:
+				Game.quests.donate()
+				closed.emit(), 540.0)
+			b.disabled = Game.money < WindPump.COST
 
 
 func _column(p: Node, w: float) -> VBoxContainer:

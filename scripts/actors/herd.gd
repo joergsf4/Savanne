@@ -21,6 +21,7 @@ var lead := Vector3.INF       ## Punkt, dem die Herde im Verband folgt (Vorführ
 var lead_dir := Vector3.FORWARD
 var lead_v := 0.0
 var _rng := RandomNumberGenerator.new()
+var _hoof_t := 0
 var _dust: GPUParticles3D
 
 
@@ -258,6 +259,10 @@ func _march(dt: float, tp: Vector3) -> void:
 
 ## Staub hinter rennenden Herden
 func _stir(n: int, at: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	if n > 1 and now > _hoof_t:
+		_hoof_t = now + 720
+		Game.sfx_at("hooves", at, -9.0 + minf(n, 12.0) * 0.6, 140.0)
 	if _dust == null:
 		if n < 2:
 			return

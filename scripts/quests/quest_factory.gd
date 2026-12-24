@@ -2,13 +2,14 @@ class_name QuestFactory
 extends RefCounted
 ## Baut konkrete Aufträge aus Karte und Zufall. Jede Funktion liefert null, wenn kein Ort passt.
 
-const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol"]
-const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter"}
+const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol", "search", "project"]
+const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt"}
 const NAMES: Array[String] = ["Amani", "Zuri", "Baraka", "Neema", "Juma", "Asha", "Kito", "Imani", "Tumaini", "Rehema", "Sefu", "Nia"]
 
 var w: WorldGen
 var yards: Dictionary       ## Orts-ID -> Position des Hofs
 var rng := RandomNumberGenerator.new()
+var near := false           ## nur kurze Wege, für die ersten Aufträge
 
 
 func _init(world: WorldGen, y: Dictionary) -> void:
@@ -62,16 +63,36 @@ func make(k: String, place: Dictionary, variant := -1) -> Quest:
 			q = _trailer(place, variant)
 		"patrol":
 			q = _patrol(place, variant)
+		"search":
+			q = _search(place)
+		"project":
+			q = _project(place, maxi(variant, 0))
 	if q != null:
 		q.kind = k
 		q.place = place.id
 	return q
 
 
-func radio(near: Vector3) -> Quest:
+## Drei leichte Aufträge zum Kennenlernen: laden, Winde, Anhänger
+func intro(place: Dictionary, n: int) -> Quest:
+	rng.seed = hash([w.seed_value, place.id, "anfang", n])
+	near = true
+	var q: Quest = null
+	match n:
+		0:
+			q = make("delivery", place, 0)
+		1:
+			q = make("winch", place, 0)
+		_:
+			q = make("trailer", place, 0)
+	near = false
+	return q
+
+
+func radio(here: Vector3) -> Quest:
 	rng.randomize()
 	var ks: Array[String] = ["breakdown", "winch", "animal"]
-	return make(ks[rng.randi() % 3], w.nearest_place(near))
+	return make(ks[rng.randi() % 3], w.nearest_place(here))
 
 
 func _pick(n: int, variant: int) -> int:
@@ -88,7 +109,7 @@ func _other(place: Dictionary, kind := "") -> Dictionary:
 		if p.id != place.id and (kind == "" or p.kind == kind):
 			c.append(p)
 	c.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return WorldGen.flat_dist(a.pos, place.pos) < WorldGen.flat_dist(b.pos, place.pos))
-	return c[rng.randi_range(0, mini(c.size() - 1, 4))]
+	return c[rng.randi_range(0, 0 if near else mini(c.size() - 1, 4))]
 
 
 func _km(a: Vector3, b: Vector3) -> float:
@@ -148,26 +169,24 @@ func _delivery(a: Dictionary, v: int) -> Quest:
 	var km := _km(a.pos, b.pos)
 	# Name, Modell, Masse, Schwelle (m/s²), Grundlohn, Text
 	var goods: Array = [
-		["Trinkwasser", "water", 420.0, 2.9, 45, "Der Brunnen in %s ist trocken. Bring bitte Trinkwasser hin."],
-		["Saatgut", "seed", 300.0, 3.2, 40, "Vor dem Regen muss das Saatgut nach %s."],
-		["Werkzeug", "crate", 360.0, 3.6, 40, "In %s wird ein Dach repariert, das Werkzeug fehlt noch."],
-		["Eier", "crate", 90.0, 1.5, 75, "Frische Eier für %s. Fahr langsam, sonst gibt es Rührei."],
-		["Schulbücher", "crate", 200.0, 3.2, 45, "Die Schule in %s wartet auf neue Bücher."],
+		["Trinkwasser", "water", 420.0, 2.9, 45, "Der Brunnen %s ist trocken. Bring bitte Trinkwasser hin.", "ist"],
+		["Saatgut", "seed", 300.0, 3.2, 40, "Saatgut wird %s dringend gebraucht, bald kommt der Regen.", "ist"],
+		["Werkzeug", "crate", 360.0, 3.6, 40, "Ein Dach %s wird repariert, das Werkzeug fehlt noch.", "ist"],
+		["Eier", "crate", 90.0, 1.5, 75, "Frische Eier werden %s erwartet. Fahr langsam, sonst gibt es Rührei.", "sind"],
+		["Schulbücher", "crate", 200.0, 3.2, 45, "Die Schule %s wartet auf neue Bücher.", "sind"],
 	]
 	var g: Array = goods[_pick(goods.size(), v)]
 	var q := Quest.new()
 	if g[0] == "Schulbücher":
 		b = _other(a, "village")
 		km = _km(a.pos, b.pos)
-	q.title = "%s nach %s" % [g[0], b.name]
-	q.text = str(g[5]) % b.name
+	q.title = "%s %s" % [g[0], WorldGen.to(b)]
+	q.text = str(g[5]) % WorldGen.at(b)
 	q.reward = _pay(km, g[4])
-	if Game.has_upgrade("rack"):
-		q.reward = int(q.reward * 1.25)
-	q.thanks = "%s ist angekommen. Danke!" % g[0]
+	q.thanks = "%s %s angekommen. Danke!" % [g[0], g[6]]
 	q.steps = [
-		_load(a, "%s einladen" % g[0], "%s im Hof von %s einladen" % [g[0], a.name], {"name": g[0], "model": g[1], "mass": g[2], "limit": g[3], "q": 1.0, "people": false}),
-		_drop(b, "Ausladen", "%s nach %s bringen" % [g[0], b.name]),
+		_load(a, "%s einladen" % g[0], "%s %s einladen" % [g[0], WorldGen.in_yard(a)], {"name": g[0], "model": g[1], "mass": g[2], "limit": g[3], "q": 1.0, "people": false}),
+		_drop(b, "Ausladen", "%s %s bringen" % [g[0], WorldGen.to(b)]),
 	]
 	return q
 
@@ -203,7 +222,7 @@ func _winch(a: Dictionary, v: int) -> Quest:
 			{"t": "act", "ent": "who", "r": 14.0, "prompt": "Mit %s sprechen" % n, "text": "Nachsehen, ob es %s gut geht" % n, "do": []},
 		]
 		q.reward = _pay(_km(a.pos, m.pos), 100)
-		q.thanks = "%s ist überglücklich und fährt weiter." % n
+		q.thanks = "%s ist überglücklich und macht den Wagen wieder flott." % n
 	return q
 
 
@@ -224,8 +243,11 @@ func _medicine(a: Dictionary, v: int) -> Quest:
 	var n := _name()
 	q.rep = 9
 	q.reward = _pay(km, 95)
-	match _pick(3, v):
+	match _pick(4, v):
+		3:
+			return _round(a, clinic, n)
 		0:
+			q.reward = _pay(km + _km(a.pos, clinic.pos), 95)
 			q.title = "Impfstoff für %s" % village.name
 			q.text = "Die Kühlbox hält nicht ewig: Impfstoff von der Buschklinik nach %s bringen." % village.name
 			q.steps = [
@@ -234,6 +256,7 @@ func _medicine(a: Dictionary, v: int) -> Quest:
 			]
 			q.thanks = "Alle Kinder in %s sind geimpft." % village.name
 		1:
+			q.reward = _pay(km + _km(a.pos, clinic.pos), 95)
 			q.title = "Arztbesuch in %s" % village.name
 			q.text = "In %s kommt ein Kind zur Welt. Hol medizinische Hilfe aus der Buschklinik." % village.name
 			q.steps = [
@@ -242,6 +265,7 @@ func _medicine(a: Dictionary, v: int) -> Quest:
 			]
 			q.thanks = "Mutter und Kind sind wohlauf!"
 		_:
+			q.reward = _pay(km + _km(a.pos, village.pos), 95)
 			q.title = "%s muss in die Klinik" % n
 			q.text = "%s aus %s hat sich das Bein gebrochen. Schnell, aber sanft fahren." % [n, village.name]
 			q.steps = [
@@ -249,6 +273,106 @@ func _medicine(a: Dictionary, v: int) -> Quest:
 				_drop(clinic, "In die Klinik bringen", "%s zur Buschklinik fahren" % n),
 			]
 			q.thanks = "Das Bein ist geschient, %s lächelt wieder." % n
+	return q
+
+
+## Impfrunde: eine Ärztin mit Kühlbox, bis zu drei Dörfer, zurück zur Klinik
+func _round(a: Dictionary, clinic: Dictionary, n: String) -> Quest:
+	var left: Array[Dictionary] = w.places.filter(func(p: Dictionary) -> bool: return p.kind == "village")
+	var tour: Array[Dictionary] = []
+	var here: Vector3 = clinic.pos
+	var km := 0.0
+	while tour.size() < 3 and not left.is_empty():
+		left.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return WorldGen.flat_dist(x.pos, here) < WorldGen.flat_dist(y.pos, here))
+		var p: Dictionary = left.pop_at(rng.randi_range(0, mini(left.size() - 1, 1)))
+		tour.append(p)
+		km += _km(here, p.pos)
+		here = p.pos
+	km += _km(here, clinic.pos)
+	var names := tour.map(func(p: Dictionary) -> String: return p.name)
+	var q := Quest.new()
+	q.rep = 14
+	q.title = "Impfrunde durch %d Dörfer" % tour.size()
+	q.text = "Dr. %s impft heute die Kinder in %s. Die Kühlbox darf nicht zu lange unterwegs sein." % [n, ", ".join(names.slice(0, -1)) + " und " + str(names[-1])]
+	q.steps = [_load(clinic, "Dr. %s einsteigen lassen" % n, "Dr. %s mit der Kühlbox an der Buschklinik abholen" % n, {"name": "Dr. " + n, "model": "medbox", "mass": 120.0, "limit": 2.6, "q": 1.0, "people": true, "seed": rng.randi() % 900, "role": "doctor"}, [["timer", _time(km) + 90.0]])]
+	for i in tour.size():
+		var last := i == tour.size() - 1
+		var rest := tour.size() - 1 - i
+		q.steps.append({"t": "act", "yard": true, "pos": yards[tour[i].id], "r": 9.0, "dur": 3.0, "prompt": "Kinder impfen", "text": "Kinder in %s impfen (%d von %d)" % [tour[i].name, i + 1, tour.size()],
+			"do": [["say", "Alle geimpft! Jetzt in Ruhe zurück zur Klinik." if last else "Geschafft, noch %d %s" % [rest, "Dorf" if rest == 1 else "Dörfer"]]] + ([["timer", -1.0]] if last else [])})
+	q.steps.append(_drop(clinic, "Dr. %s aussteigen lassen" % n, "Dr. %s zur Buschklinik zurückbringen" % n))
+	q.reward = _pay(km + _km(a.pos, clinic.pos), 120)
+	q.thanks = "In %d Dörfern sind jetzt alle Kinder geimpft." % tour.size()
+	return q
+
+
+## Abends fehlt jemand im Dorf. Sein Feuer ist weit zu sehen.
+func _search(v: Dictionary) -> Quest:
+	if v.kind != "village":
+		v = _other(v, "village")
+	var s := w.random_spot(rng, v.pos, 450.0, 1000.0, 0.10)
+	if s.is_empty():
+		return null
+	var p: Vector3 = s.pos
+	var n := _name()
+	var sd := rng.randi() % 900
+	var a := rng.randf() * TAU
+	var q := Quest.new()
+	q.rep = 10
+	q.title = "%s wird vermisst" % n
+	q.text = "%s ist vom Viehhüten nicht nach %s zurückgekehrt. Such in der Steppe nach einem Lagerfeuer. Im Dunkeln leuchtet es weit, bei Tag siehst du den Rauch." % [n, v.name]
+	q.entities = [
+		{"id": "fire", "kind": "campfire", "pos": p, "yaw": 0.0, "label": "Lagerfeuer"},
+		{"id": "who", "kind": "person", "pos": w.ground(p.x + cos(a) * 1.9, p.z + sin(a) * 1.9), "yaw": atan2(cos(a), sin(a)), "seed": sd, "label": n},
+	]
+	q.steps = [
+		{"t": "search", "pos": p + Vector3(rng.randf_range(-150, 150), 0, rng.randf_range(-150, 150)), "area": 230.0, "real": p, "r": 40.0, "text": "Nach dem Lagerfeuer Ausschau halten und %s finden" % n},
+		{"t": "act", "ent": "who", "r": 13.0, "dur": 1.5, "prompt": "%s einsteigen lassen" % n, "text": "Bei %s anhalten" % n, "do": [["remove", "who"], ["load", {"name": n, "model": "", "mass": 70.0, "limit": 2.4, "q": 1.0, "people": true, "seed": sd}]]},
+		_drop(v, "%s aussteigen lassen" % n, "%s nach Hause bringen, nach %s" % [n, v.name]),
+	]
+	q.reward = _pay(_km(v.pos, p) * 2.0, 105)
+	q.thanks = "%s ist wieder daheim. Das ganze Dorf atmet auf." % n
+	return q
+
+
+## Material für den Dorfbrunnen, eine Lieferung je Baustufe
+func _project(v: Dictionary, stage: int) -> Quest:
+	if v.kind != "village":
+		v = _other(v, "village")
+	var q := Quest.new()
+	var from: Dictionary = w.place_of_kind("garage")
+	q.rep = 10
+	q.title = "Brunnen für %s: %s" % [v.name, ["Ziegel", "Wasser für den Mörtel", "Holz für den Turm"][mini(stage, 2)]]
+	match stage:
+		0:
+			q.text = "%s baut einen Tiefbrunnen mit Windrad. Zuerst werden Ziegel gebraucht, sie stehen %s bereit." % [v.name, WorldGen.at(from)]
+			q.thanks = "Der Brunnenrand steht schon zur Hälfte. Als Nächstes wird Mörtel angerührt."
+		1:
+			near = true
+			from = _other(v)
+			near = false
+			q.text = "Ohne Wasser kein Mörtel, ohne Mörtel kein Brunnen. Hol welches %s." % WorldGen.at(from)
+			q.thanks = "Der Brunnen ist gemauert. Jetzt fehlt noch der Turm."
+		_:
+			from = w.place_of_kind("ranger")
+			q.text = "Die Ranger geben Holz für den Turm des Windrads. Hol den Anhänger %s ab." % WorldGen.at(from)
+			q.thanks = "Der Turm steht! Nur Pumpe und Windrad fehlen noch, dafür sammelt das Dorf Spenden."
+	var up: Dictionary
+	var down: Dictionary
+	if stage == 1:
+		up = _load(from, "Wasser einladen", "Wasser %s einladen" % WorldGen.in_yard(from), {"name": "Wasser", "model": "water", "mass": 420.0, "limit": 2.9, "q": 1.0, "people": false})
+		down = _drop(v, "Wasser abladen", "Wasser zur Baustelle nach %s bringen" % v.name)
+	else:
+		var g: Array = ["Ziegel", "bricks", 850.0, 4.0] if stage == 0 else ["Bauholz", "planks", 620.0, 4.6]
+		up = _load(from, "Anhänger ankuppeln", "Anhänger mit %s %s ankuppeln" % ["Ziegeln" if stage == 0 else "Bauholz", WorldGen.in_yard(from)], {"name": g[0], "model": "", "trailer": g[1], "mass": g[2], "limit": g[3], "q": 1.0, "people": false})
+		up["dur"] = 1.5
+		up["hitch"] = true
+		down = _drop(v, "Anhänger abkuppeln", "Anhänger zur Baustelle nach %s bringen" % v.name)
+		down["r"] = 12.0
+		down["dur"] = 1.5
+	(down["do"] as Array).append(["build", int(v.id), stage + 1])
+	q.steps = [up, down]
+	q.reward = _pay(_km(from.pos, v.pos), 80)
 	return q
 
 
@@ -265,8 +389,8 @@ func _passenger(a: Dictionary, v: int) -> Quest:
 	var c := {"name": n, "model": "", "mass": 75.0, "limit": 2.3, "q": 1.0, "people": true, "seed": rng.randi() % 900}
 	match k:
 		0:
-			q.title = "%s will nach %s" % [n, b.name]
-			q.text = "%s möchte die Familie in %s besuchen und hat Gepäck dabei." % [n, b.name]
+			q.title = "%s möchte %s" % [n, WorldGen.to(b)]
+			q.text = "%s wird %s erwartet und hat Gepäck dabei." % [n, WorldGen.at(b)]
 			c.model = "crate"
 			c.mass = 140.0
 			q.thanks = "%s wird schon erwartet und winkt zum Abschied." % n
@@ -284,17 +408,17 @@ func _passenger(a: Dictionary, v: int) -> Quest:
 			c.name = "Safarigast"
 			c.limit = 2.2
 			q.steps = [
-				_load(a, "Gast einsteigen lassen", "Gast in %s abholen" % a.name, c),
+				_load(a, "Gast einsteigen lassen", "Gast %s abholen" % WorldGen.at(a), c),
 				{"t": "photo", "herd": int(h.id), "r": 60.0, "dur": 3.0, "prompt": "Foto machen", "text": "%s finden und in Sichtweite anhalten" % an, "do": [["say", "Klick! Ein wunderbares Bild."]]},
-				_drop(b, "Gast aussteigen lassen", "Gast nach %s bringen" % b.name),
+				_drop(b, "Gast aussteigen lassen", "Gast %s bringen" % WorldGen.to(b)),
 			]
 			q.reward = _pay(_km(a.pos, h.pos) + _km(h.pos, b.pos), 70)
 			q.thanks = "Die Fotos sind großartig geworden."
 			return q
 	q.reward = _pay(km, 45)
 	q.steps = [
-		_load(a, "%s einsteigen lassen" % n, "%s in %s abholen" % [n, a.name], c),
-		_drop(b, "%s aussteigen lassen" % n, "%s nach %s bringen" % [n, b.name]),
+		_load(a, "%s einsteigen lassen" % n, "%s %s abholen" % [n, WorldGen.at(a)], c),
+		_drop(b, "%s aussteigen lassen" % n, "%s %s bringen" % [n, WorldGen.to(b)]),
 	]
 	return q
 
@@ -319,13 +443,13 @@ func _breakdown(a: Dictionary, v: int) -> Quest:
 		{"id": "who", "kind": "person", "pos": w.ground(p.x + 3.0, p.z + 1.0), "yaw": rng.randf() * TAU, "seed": rng.randi() % 900, "label": n},
 	]
 	q.steps = [
-		_load(a, "%s einladen" % part[0], "%s in %s holen" % [part[0], a.name], {"name": part[0], "model": part[1], "mass": 60.0, "limit": 4.0, "q": 1.0, "people": false}),
+		_load(a, "%s einladen" % part[0], "%s %s holen" % [part[0], WorldGen.at(a)], {"name": part[0], "model": part[1], "mass": 60.0, "limit": 4.0, "q": 1.0, "people": false}),
 		{"t": "search", "pos": p + off, "area": 120.0, "real": p, "r": 38.0, "text": "%s im markierten Gebiet suchen" % n},
 		{"t": "act", "ent": "car", "r": 11.0, "dur": 4.0, "prompt": part[3], "text": "%s helfen: %s" % [n, part[3]], "do": [["unload"]]},
 	]
 	q.reward = _pay(_km(a.pos, p), 80)
 	q.rep = 7
-	q.thanks = "%s kann weiterfahren und hupt zum Dank." % n
+	q.thanks = "Das Auto läuft wieder. %s winkt zum Dank." % n
 	return q
 
 
@@ -399,12 +523,12 @@ func _trailer(a: Dictionary, v: int) -> Quest:
 	]
 	var g: Array = goods[_pick(goods.size(), v)]
 	var q := Quest.new()
-	q.title = "Anhänger: %s nach %s" % [g[0], b.name]
+	q.title = "%s nach %s" % [g[0], b.name]
 	q.text = str(g[5]) % b.name + " Mit Anhänger früher bremsen und weit ausholen."
 	q.reward = _pay(km, g[4])
 	q.rep = 7
-	q.thanks = "%s sind da, der Anhänger bleibt gleich hier." % g[0] if g[1] != "tank" else "Der Wassertank ist da. Endlich wieder Wasser!"
-	var up := _load(a, "Anhänger ankuppeln", "Anhänger mit %s im Hof von %s ankuppeln" % [g[0], a.name], {"name": g[0], "model": "", "trailer": g[1], "mass": g[2], "limit": g[3], "q": 1.0, "people": g[6]})
+	q.thanks = "%s da, der Anhänger bleibt gleich hier." % ("Das Bauholz ist" if g[1] == "planks" else "Die %s sind" % g[0]) if g[1] != "tank" else "Der Wassertank ist da. Endlich wieder Wasser!"
+	var up := _load(a, "Anhänger ankuppeln", "Anhänger mit %s %s ankuppeln" % [str({"bricks": "Ziegeln"}.get(g[1], g[0])), WorldGen.in_yard(a)], {"name": g[0], "model": "", "trailer": g[1], "mass": g[2], "limit": g[3], "q": 1.0, "people": g[6]})
 	up["dur"] = 1.5
 	up["hitch"] = true
 	var down := _drop(b, "Anhänger abkuppeln", "Anhänger nach %s bringen" % b.name)
@@ -440,6 +564,79 @@ func _road_path(near: Vector3, need: float) -> PackedVector2Array:
 	return best
 
 
+## Fluchtstrecke über mehrere Pisten: am Ende einer Piste geht es auf der nächsten weiter.
+func _escape(i: int, k: int, fwd: bool, need: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var used := {}
+	var l := 0.0
+	while l < need and not used.has(i):
+		used[i] = true
+		var pts: PackedVector2Array = w.roads[i].pts
+		var j := k
+		while j >= 0 and j < pts.size() and l < need:
+			if out.is_empty() or out[-1].distance_to(pts[j]) > 1.5:
+				l += out[-1].distance_to(pts[j]) if not out.is_empty() else 0.0
+				out.append(pts[j])
+			j += 1 if fwd else -1
+		if l >= need:
+			break
+		# Anschluss suchen, bevorzugt ohne scharfe Kehre und mit langer Reststrecke
+		var end := out[-1]
+		var dir := (end - out[maxi(out.size() - 6, 0)]).normalized()
+		var best := -INF
+		var ni := -1
+		for r in w.roads.size():
+			if used.has(r):
+				continue
+			var q: PackedVector2Array = w.roads[r].pts
+			for m in q.size():
+				if q[m].distance_to(end) > 9.0:
+					continue
+				for f: bool in [true, false]:
+					var rest := q.size() - m if f else m
+					if rest < 25:
+						continue
+					var to := (q[m + 6 if f else m - 6] - end).normalized()
+					var s := dir.dot(to) * 120.0 + minf(rest, 150.0)
+					if dir.dot(to) > -0.5 and s > best:
+						best = s
+						ni = r
+						k = m
+						fwd = f
+		if ni < 0:
+			break
+		i = ni
+	return out
+
+
+func _len(p: PackedVector2Array) -> float:
+	var l := 0.0
+	for i in p.size() - 1:
+		l += p[i].distance_to(p[i + 1])
+	return l
+
+
+## Startpunkt mit langen Fluchtstrecken in beide Richtungen
+func _hideout(near: Vector3) -> Dictionary:
+	var best := {}
+	var bs := -INF
+	for t in 40:
+		var i := rng.randi() % w.roads.size()
+		var pts: PackedVector2Array = w.roads[i].pts
+		if pts.size() < 40:
+			continue
+		var k := rng.randi_range(8, pts.size() - 9)
+		if w._blocked(pts[k].x, pts[k].y, 60.0):
+			continue
+		var a := _escape(i, k, true, 1500.0)
+		var b := _escape(i, k, false, 1500.0)
+		var s := minf(_len(a), _len(b)) - absf(Vector2(near.x, near.z).distance_to(pts[k]) - 700.0) * 0.5
+		if s > bs:
+			bs = s
+			best = {"path": a, "back": b}
+	return best
+
+
 func _patrol(a: Dictionary, v: int) -> Quest:
 	var st := w.place_of_kind("ranger")
 	var q := Quest.new()
@@ -447,9 +644,9 @@ func _patrol(a: Dictionary, v: int) -> Quest:
 	q.rep = 10
 	var crew := {"name": "Zwei Wildhüter", "model": "", "crew": 2, "mass": 170.0, "limit": 2.9, "q": 1.0, "people": true}
 	var pick := _load(st, "Wildhüter einsteigen lassen", "Zwei Wildhüter an der Rangerstation abholen", crew)
-	var back := _drop(st, "Wildhüter aussteigen lassen", "Wildhüter und Beweise zur Rangerstation bringen")
+	var back := _drop(st, "Alle aussteigen lassen", "Wildhüter und Festgenommene zur Rangerstation bringen")
 	var collect := func(ent: String) -> Dictionary:
-		return {"t": "act", "ent": ent, "r": 24.0, "dur": 1.5, "prompt": "Wildhüter einsteigen lassen", "text": "Wildhüter und beschlagnahmte Fallen aufnehmen", "do": [["crew_in"]]}
+		return {"t": "act", "ent": ent, "r": 24.0, "dur": 1.5, "prompt": "Wildhüter einsteigen lassen", "text": "In der Nähe stehen bleiben, bis alle eingestiegen sind", "do": [["crew_in"]]}
 	match _pick(3, v):
 		0:
 			# Lager in der Nähe einer bedrohten Herde
@@ -468,31 +665,32 @@ func _patrol(a: Dictionary, v: int) -> Quest:
 			q.entities = [{"id": "camp", "kind": "camp", "pos": p, "yaw": 0.0, "seed": sd, "label": "Lager"}]
 			q.steps = [
 				pick,
-				{"t": "search", "pos": p + Vector3(rng.randf_range(-80, 80), 0, rng.randf_range(-80, 80)), "area": 140.0, "real": p, "r": 85.0, "text": "Lager im markierten Gebiet suchen, auf Rauch achten"},
-				{"t": "calm", "ent": "camp", "r": 20.0, "kmh": 14.0, "near": 80.0, "word": "Lärm", "fail": "Sie haben euch gehört und das Lager verlegt!", "text": "Leise anfahren (unter 14 km/h) und beim Lager anhalten"},
-				{"t": "act", "ent": "camp", "r": 24.0, "dur": 5.0, "crew": true, "prompt": "Wildhüter losschicken", "text": "Stehen bleiben, die Wildhüter nehmen die Jäger fest", "do": [["arrest", "camp"], ["say", "Die Jäger geben auf!"]]},
+				{"t": "search", "pos": p + Vector3(rng.randf_range(-80, 80), 0, rng.randf_range(-80, 80)), "area": 140.0, "real": p, "r": 110.0, "text": "Lager im markierten Gebiet suchen, auf Rauch achten"},
+				{"t": "calm", "ent": "camp", "r": 20.0, "kmh": 14.0, "near": 80.0, "grace": 3.0, "word": "Lärm", "fail": "Sie haben euch gehört und das Lager verlegt!", "text": "Leise anfahren (unter 14 km/h) und beim Lager anhalten"},
+				{"t": "act", "ent": "camp", "r": 24.0, "dur": 5.0, "crew": true, "prompt": "Wildhüter losschicken", "text": "Die Wildhüter nehmen die Jäger fest", "do": [["arrest", "camp"], ["say", "Die Jäger geben auf!"]]},
 				collect.call("camp"),
 				back,
 			]
-			q.reward = _pay(_km(st.pos, p) * 2.0, 120)
+			q.reward = _pay(_km(a.pos, st.pos) + _km(st.pos, p) * 2.0, 120)
 			q.thanks = "Die %s können wieder in Ruhe weiden." % an
 		1:
-			var path := _road_path(st.pos, 520.0)
-			if path.is_empty():
+			var way := _hideout(st.pos)
+			if way.is_empty():
 				return null
+			var path: PackedVector2Array = way.path
 			var p := w.ground(path[0].x, path[0].y)
-			q.title = "Großwildjäger auf der Flucht"
-			q.text = "Ein Wagen mit Großwildjägern ist auf der Piste gesehen worden. Bleib mit den Wildhütern dran, bis sie aufgeben. Nicht rammen."
-			q.entities = [{"id": "car", "kind": "pcar", "pos": p, "yaw": 0.0, "path": path, "seed": sd, "label": "Fluchtwagen"}]
+			q.title = "Verfolgungsjagd"
+			q.text = "Ein Wagen mit Großwildjägern steht an der Piste. Sobald sie dich sehen, geben sie Gas. Bleib dran, bis sie aufgeben! Heute darfst du rasen."
+			q.entities = [{"id": "car", "kind": "pcar", "pos": p, "yaw": 0.0, "path": path, "back": way.back, "seed": sd, "label": "Fluchtwagen"}]
 			q.steps = [
 				pick,
-				{"t": "search", "pos": p, "area": 0.0, "r": 75.0, "text": "Zur gemeldeten Stelle auf der Piste fahren"},
-				{"t": "chase", "ent": "car", "dur": 14.0, "text": "Dem Wagen folgen, bis die Jäger aufgeben"},
+				{"t": "search", "pos": p, "area": 0.0, "r": 130.0, "text": "Zur gemeldeten Stelle auf der Piste fahren"},
+				{"t": "chase", "ent": "car", "dur": 24.0, "text": "Dranbleiben, bis die Jäger aufgeben! Schnell fahren ist erlaubt"},
 				{"t": "act", "ent": "car", "r": 24.0, "dur": 4.0, "crew": true, "prompt": "Wildhüter losschicken", "text": "Beim Wagen anhalten, die Wildhüter nehmen die Jäger fest", "do": [["arrest", "car"], ["say", "Der Wagen ist beschlagnahmt"]]},
 				collect.call("car"),
 				back,
 			]
-			q.reward = _pay(_km(st.pos, p) * 2.0, 150)
+			q.reward = _pay(_km(a.pos, st.pos) + _km(st.pos, p) * 2.0, 150)
 			q.thanks = "Der Wagen steckte voller Fallen. Gut gefahren!"
 		_:
 			var path := _road_path(st.pos, 330.0)
@@ -517,6 +715,6 @@ func _patrol(a: Dictionary, v: int) -> Quest:
 				collect.call("car"),
 				back,
 			]
-			q.reward = _pay(_km(st.pos, b) * 2.0, 135)
+			q.reward = _pay(_km(a.pos, st.pos) + _km(st.pos, b) * 2.0, 135)
 			q.thanks = "Hier kommt so schnell kein Jäger mehr durch."
 	return q

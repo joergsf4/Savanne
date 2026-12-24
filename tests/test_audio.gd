@@ -6,10 +6,16 @@ var runner: Node
 
 func run() -> void:
 	var a := AudioKit.new()
+	var t0 := Time.get_ticks_usec()
 	add_child(a)
+	print("   Start %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	var worst := 0
+	for n: String in a._todo.keys():
+		var t1 := Time.get_ticks_usec()
+		a.stream(n)
+		worst = maxi(worst, Time.get_ticks_usec() - t1)
+	print("   alle Klänge %.0f ms, längster %.0f ms" % [(Time.get_ticks_usec() - t0) / 1000.0, worst / 1000.0])
 	var all := a._one.duplicate()
-	for n: String in a._p:
-		all[n] = (a._p[n] as AudioStreamPlayer).stream
 	for n: String in all:
 		var w: AudioStreamWAV = all[n]
 		var c := w.data.size() / 2

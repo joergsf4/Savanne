@@ -53,7 +53,7 @@ func set_gear(g: int) -> void:
 
 
 ## Automatik: schaltet nach Fahrgeschwindigkeit, nicht nach durchdrehenden Rädern.
-func auto_shift(speed: float, dt: float) -> void:
+func auto_shift(speed: float, dt: float, brake := 0.0) -> void:
 	hold_t -= dt
 	if not auto or gear < 1 or hold_t > 0.0:
 		return
@@ -61,7 +61,11 @@ func auto_shift(speed: float, dt: float) -> void:
 	var r := maxf(speed, 0.0) / TruckWheel.R * GEARS[gear + 1] * xfer * 60.0 / TAU
 	var up := lerpf(2100.0, 3700.0, throttle)
 	var down := lerpf(1150.0, 1900.0, throttle)
-	if r > up and gear < 5:
+	# Bergab ohne Gas hält der Gang, damit der Motor bremst
+	var coast := throttle < 0.05
+	if coast and gear > 1 and brake > 0.1 and r > 1500.0 and r * GEARS[gear] / GEARS[gear + 1] < 3300.0 and speed > 4.0:
+		set_gear(gear - 1)
+	elif r > (3900.0 if coast else up) and gear < 5:
 		set_gear(gear + 1)
 	elif r < down and gear > 1:
 		var r2 := r * GEARS[gear] / GEARS[gear + 1]

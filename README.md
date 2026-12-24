@@ -16,7 +16,7 @@ Oder das Projekt im Godot-Editor öffnen und F5 drücken.
 
 ## iPhone und iPad
 
-Dieselbe Adresse in Safari öffnen und das Gerät quer halten. Links liegt das Lenkrad, rechts Gas und Bremse (weiter oben gedrückt heißt kräftiger), oben Karte, Tagebuch, Radio, Antrieb und Licht. Was gerade zu tun ist, steht auf einer Tafel in der Mitte, die man antippt. Wischen auf der freien Fläche dreht die Kamera. Vollbild gibt es über Teilen, „Zum Home-Bildschirm“; diese App hat einen eigenen Spielstand. Ein verbundenes Gamepad blendet die Knöpfe aus.
+Dieselbe Adresse in Safari öffnen und das Gerät quer halten. Links liegt das Lenkrad, rechts Gas und Bremse (weiter oben gedrückt heißt kräftiger), oben Pause, Karte und „Auto“; dahinter klappen Antrieb, Sperren, Licht, Kamera, Radio und Tagebuch auf. Licht, Antrieb, Sperren und Winde erscheinen von selbst über den Pedalen, wenn sie gerade helfen. Unten stehen Tempo, Gang und Tank, der Zustand nur nach Schäden; Uhrzeit, Münzen und alles Weitere zeigt die Pause. Was gerade zu tun ist, steht auf einer Tafel in der Mitte, die man antippt. Wischen auf der freien Fläche dreht die Kamera. Vollbild gibt es über Teilen, „Zum Home-Bildschirm“; diese App hat einen eigenen Spielstand. Ein verbundenes Gamepad blendet die Knöpfe aus.
 
 Die Finger bedient `scripts/ui/touch_pad.gd`, die Schriftgröße richtet `Game.fit()` nach dem Bildschirm. `scripts/core/quality.gd` hält auf solchen Geräten die Bildrate, indem es die Auflösung der 3D-Ansicht anpasst. Test: `tests/run.sh touch`, mit Bildern über `-- touch <Ordner> [BreitexHöhe]` (nicht headless).
 
@@ -31,6 +31,10 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 ## Spielen
 
 - An jedem Ort steht ein Schwarzes Brett. Im Ort anhalten und **A** drücken: Aufträge, Tanken, an Werkstatt und Rangerstation auch Reparatur. Umbauten gibt es in der Werkstatt.
+- Die ersten drei Aufträge sind zum Üben: Wasser liefern, einen Baumstamm mit der Winde wegziehen, einen Heuanhänger bringen. Danach wechselt der Aushang jeden Tag.
+- Dorfprojekt: Ein Dorf nach dem anderen baut einen Brunnen mit Windrad. Ziegel, Wasser und Holz sind Aufträge am Schwarzen Brett, Pumpe und Windrad kosten eine Spende von 250 Münzen im Ortsmenü. Der Bau wächst sichtbar mit, am Ende feiert das Dorf und zahlt künftig 10 % mehr Lohn.
+- Abends wird manchmal jemand vermisst. Das Lagerfeuer leuchtet weit, bei Tag verrät es der Rauch.
+- Impfrunde: eine Ärztin mit Kühlbox durch bis zu drei Dörfer fahren und zurückbringen.
 - Unterwegs kommen Funksprüche mit Notfällen herein.
 - Das goldene Dreieck im Kompass zeigt zum Ziel. Suchgebiete sind auf der Karte als Kreis markiert.
 - Im Tagebuch stehen der laufende Auftrag mit seinen Schritten, offene Aufträge bekannter Orte und alles Vergangene mit Status. Offene Aufträge lassen sich dort direkt annehmen.
@@ -38,7 +42,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 - Fracht und Fahrgäste mögen kein Gerüttel. Wer langsam fährt, bekommt den vollen Lohn.
 - Ein Zeitlimit gibt es nur bei medizinischen Aufträgen. Wer zu spät kommt, hilft trotzdem noch, verdient aber weniger.
 - Anhänger: Auto mit Platz hinter dem Heck abstellen und **A** halten. Mit Anhänger früher bremsen, weit ausholen und langsam rückwärts fahren. Kippt er um, stellt das Aufrichten das ganze Gespann wieder hin.
-- Wildhüter: Aufträge an der Rangerstation. Zwei Wildhüter fahren mit, das Ziel ist ein Lager (leise anfahren, Rauch beachten), ein flüchtender Wagen (dranbleiben, nicht rammen) oder eine Straßensperre (rechtzeitig da sein). Geschossen wird nicht.
+- Wildhüter: Aufträge an der Rangerstation. Zwei Wildhüter fahren mit, das Ziel ist ein Lager (leise anfahren, Rauch beachten), eine Verfolgungsjagd (dranbleiben, bis der Fluchtwagen aufgibt, oder ihm den Weg versperren; abgeworfene Kisten zerplatzen; wer abreißen lässt, bekommt weniger Lohn) oder eine Straßensperre (rechtzeitig da sein). Bis zur Festnahme darf bei Jagd und Sperre gerast werden, ohne dass Wohlbefinden oder Fahrwerk leiden. Vor Ort in der Nähe anhalten und **A** drücken: Die Wildhüter legen den Jägern Handschellen an, führen sie zum Auto und alle fahren mit zur Station. Geschossen wird nicht.
 - Abholen und Abgeben: Ein gelber Ring mit Pfeil zeigt die Stelle. Im Ring genügt [A]; von weiter weg geht es im Ort auch über das Ortsmenü.
 - Autoradio: echte Livesender aus Kenia und Tansania. Es ist bei jedem Start aus und verbindet sich erst nach dem Einschalten; dabei sieht der Sender wie bei jedem Webradio die IP-Adresse. Weit weg von Orten rauscht es. Ohne Internet läuft das Spiel normal weiter. Sender stehen in `radio.txt` (nur MP3) und lassen sich dort ergänzen; für die Browser-Version muss ein Sender außerdem HTTPS und den Zugriff fremder Seiten (CORS) erlauben. Wer das Spiel veröffentlicht, braucht vorher die Erlaubnis der Sender.
 - Dörfer: Tagsüber wird Hirse gestampft, gekocht, Wasser geholt, geerntet, verkauft, gefegt und geschwatzt. Kinder spielen Fußball, Fangen und Seilspringen und kommen winkend angelaufen, wenn der Wagen langsam vorbeikommt. In manchen Orten hält ein Safaribus mit Touristen, die alles fotografieren, auch den Wagen. Ab etwa 17:40 Uhr trifft sich das Dorf am Feuer, nach 21:30 Uhr schläft es. Wer im Weg steht, springt zur Seite.
@@ -75,7 +79,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 | `scripts/vehicle` | Federung, Reifen, Antrieb, Anhänger, Winde, Kamera, Staub |
 | `scripts/quests` | Aufträge: Datenmodell, Erzeugung, Ablauf |
 | `scripts/actors`, `scripts/art` | Menschen, Herden, Wildtiere, Wilderer, alle Modelle als Code |
-| `scripts/audio` | Klangsynthese |
+| `scripts/audio` | Klangsynthese: Motor, Untergründe, Tiere, Dorf (alles berechnet, keine Tondateien) |
 | `scripts/ui` | HUD, Karte, Menüs |
 | `shaders` | Boden, Pflanzen, Himmel, Wasser, Autolack |
 
@@ -83,7 +87,9 @@ Das Automodell steht in `scripts/art/truck_model.gd`. Die Lichtstimmung je Uhrze
 
 Das Fahrgefühl lässt sich über die Konstanten oben in `scripts/vehicle/truck.gd` abstimmen, der Untergrund über die Tabelle `SURF`, Motor und Getriebe in `drivetrain.gd`.
 
-Menschen entstehen in `scripts/art/folk.gd` (Aussehen, Kleidung, Werkzeug) und `scripts/actors/figure.gd` (Bewegung), der Tagesablauf der Orte in `scripts/actors/village_life.gd`. `-- menschen out/menschen` fotografiert sie wie die Tiere.
+Menschen entstehen in `scripts/art/folk.gd` (Körper, Kleidung, Werkzeug), `scripts/art/faces.gd` (Köpfe, Gesichter, Frisuren) und `scripts/actors/figure.gd` (Bewegung), der Tagesablauf der Orte in `scripts/actors/village_life.gd`. `-- menschen out/menschen` fotografiert sie wie die Tiere, `-- gesicht <Ordner>` die Gesichter und `-- bewegung film <Ordner> <Name>` Bildfolgen der Bewegungen.
+
+Die Landschaft: Bodenstruktur in `shaders/terrain.gdshader` und `scripts/world/ground_texture.gd`, Pflanzen mit Varianten und Fernstufen in `scripts/art/flora.gd`, Gebäudeteile in `scripts/art/buildings.gd`, Felsen und Termitenhügel in `scripts/art/stones.gd`, Wegweiser, Wracks und Steinmännchen in `scripts/world/landmarks.gd`. Die Tests `boden`, `flora` und `bauten` fotografieren sie (`-- flora <Ordner> <Seed>`, nicht headless).
 
 Alle Tiere entstehen in `scripts/art/fauna.gd` (Form) und `scripts/actors/critter.gd` (Bewegung). `godot --path . --resolution 800x640 res://tests/runner.tscn -- zoo out/zoo` fotografiert jede Art in fünf Posen.
 

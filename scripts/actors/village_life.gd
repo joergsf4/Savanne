@@ -29,6 +29,10 @@ var _smoke: Array[GPUParticles3D] = []
 var _part := DAY
 var _t := 0.0
 var _pound := 0.0
+var _pound_at := Vector3.INF            ## wo gerade gestampft wird
+var _beat := 0
+var _crackle: AudioStreamPlayer3D
+var feast := 0.0                        ## Sekunden, die noch gefeiert wird
 var _grid := AStarGrid2D.new()
 # Fußball
 var _pitch := Vector3.INF
@@ -124,6 +128,7 @@ func _beside(p: Vector3, a: float, d: float) -> Vector3:
 
 func _village() -> void:
 	var k := place._k
+	var fine := place._n             # Feinheiten, nur aus der Nähe zu sehen
 	var seed0 := int(place.info.id) * 7
 	var c: Vector3 = place.info.pos
 	# Treffpunkt am Abend
@@ -132,13 +137,16 @@ func _village() -> void:
 		place._place(_fire, 0.0)
 		for i in 10:
 			k.blob(Vector3(cos(TAU * i / 10.0) * .62, .05, sin(TAU * i / 10.0) * .62), Vector3(.17, .14, .17), Color(0.46, 0.42, 0.39), 6, 4, 0.1, i)
-		for i in 4:
-			k.cyl(Vector3(cos(i * 1.6) * .42, .04, sin(i * 1.6) * .42), Vector3(-cos(i * 1.6) * .12, .34, -sin(i * 1.6) * .12), .06, .05, Models.WOOD.darkened(0.3), 6)
+		Campfire.sticks(fine)
 		for i in 5:
 			var a := TAU * i / 5.0 + 0.3
 			place._place(_beside(_fire, a, 3.45), -a)
-			k.cyl(Vector3(0, .14, -.75), Vector3(0, .14, .75), .15, .15, Models.WOOD.lightened(0.05), 8, Models.WOOD.lightened(0.35))
-		_flames = _make_flames()
+			k.cyl(Vector3(0, .14, -.75), Vector3(0, .14, .75), .15, .14, Models.WOOD.lightened(0.05), 8, Models.WOOD.lightened(0.35))
+			fine.cyl(Vector3(0, .14, -.762), Vector3(0, .14, .762), .09, .085, Models.WOOD.lightened(0.22), 7)
+			fine.cyl(Vector3(.06, .22, .3 - .1 * i), Vector3(.16, .36, .34 - .1 * i), .035, .03, Models.WOOD, 5, Models.WOOD.lightened(0.35))
+			for q: float in [-.45, .45]:
+				fine.blob(Vector3(.13, .03, q), Vector3(.10, .08, .12), Color(0.50, 0.44, 0.39), 5, 3, 0.1, i)
+		_flames = make_flames()
 		_flames.position = _fire
 		add_child(_flames)
 		_light.light_color = Color(1.0, 0.56, 0.22)
@@ -152,11 +160,17 @@ func _village() -> void:
 		place._place(m, 0.0)
 		k.cyl(Vector3.ZERO, Vector3(0, .12, 0), .20, .15, Models.WOOD, 10)
 		k.cyl(Vector3(0, .12, 0), Vector3(0, .58, 0), .15, .24, Models.WOOD.lightened(0.06), 10, Color(0.93, 0.86, 0.62))
+		fine.band(Vector3(0, .56, 0), Vector3(0, .60, 0), .245, .25, Models.WOOD.lightened(0.18), 10)
+		fine.band(Vector3(0, .60, 0), Vector3(0, .60, 0), .25, .20, Models.WOOD.lightened(0.26), 10)
+		for y: float in [.24, .40]:
+			fine.band(Vector3(0, y, 0), Vector3(0, y + .035, 0), .19 + (y - .24) * .2, .197 + (y - .24) * .2, Models.WOOD.darkened(0.2), 10)
+		Buildings.stamp(fine, "basket", Buildings.at(.62, 0, -.62, 0.0, 0.9))
+		Buildings.stamp(fine, "sacks", Buildings.at(-.85, 0, .75, 0.6, 0.6))
 		place._cyl_solid(.22, .55)
 		_sights.append(m)
 		for i in 2:
 			var a := PI * i + 0.4
-			_add(seed0 + 4 + i * 3, "woman", "pound", [_step(_beside(m, a, .72), m, "pound", 60.0, 120.0, "pestle"), _step(_beside(m, a, 1.0), _beside(m, a + PI, 1.0), "talk", 6.0, 12.0, "")])
+			_add(seed0 + 4 + i * 3, "woman", "pound", [_step(_beside(m, a, .72), m, "pound", 60.0, 120.0, "pestle"), _step(_beside(m, a, 1.2), _beside(m, a + PI, 1.2), "talk", 6.0, 12.0, "")])
 	# Kochstelle
 	var pot := _spot(12.0, 34.0, 1.9)
 	if pot != Vector3.INF:
@@ -166,6 +180,13 @@ func _village() -> void:
 		k.blob(Vector3(0, .38, 0), Vector3(.31, .24, .31), Color(0.17, 0.16, 0.16), 11, 6, 0.0)
 		k.cyl(Vector3(0, .53, 0), Vector3(0, .60, 0), .25, .28, Color(0.22, 0.21, 0.20), 12, Color(0.82, 0.62, 0.34))
 		k.blob(Vector3(0, .10, 0), Vector3(.15, .13, .15), Color(1.0, 0.50, 0.14), 6, 4, 0.15, 3)
+		for sx: float in [-1.0, 1.0]:
+			fine.ring(Vector3(sx * .30, .46, 0), Vector3(1, .4, 0).normalized(), .06, .012, Color(0.24, 0.23, 0.22), 8, 3)
+		for i in 5:
+			var pa := i * 1.257 + 0.5
+			fine.cyl(Vector3(cos(pa) * .52, .04, sin(pa) * .52), Vector3(cos(pa) * .14, .09, sin(pa) * .14), .045, .04, Models.WOOD.darkened(0.1), 5, Models.WOOD.lightened(0.3))
+		Buildings.stamp(fine, "jugs", Buildings.at(-.95, 0, -.75, 0.4, 0.85))
+		Buildings.stamp(fine, "stool", Buildings.at(.20, 0, 1.15))
 		place._cyl_solid(.32, .6)
 		var sm := Camp._smoke()
 		var pm := sm.process_material as ParticleProcessMaterial
@@ -211,7 +232,31 @@ func _village() -> void:
 						var y := .3 + l * hh * .19
 						k.quad_n(Vector3(x, y, z), Vector3(x + cos(la) * .26, y + .16, z + sin(la) * .26), Vector3(x + cos(la) * .44, y - .02, z + sin(la) * .44), Vector3(x + cos(la + .3) * .24, y + .08, z + sin(la + .3) * .24), Color(0.46, 0.62, 0.22), Vector3.UP)
 				else:
-					k.blob(Vector3(x, .22, z), Vector3(.20, .15, .20), Color(0.36, 0.58, 0.26), 7, 4, 0.14, j + r)
+					k.blob(Vector3(x, .20, z), Vector3(.17, .13, .17), Color(0.34, 0.54, 0.25), 7, 4, 0.14, j + r)
+					for l in 6:
+						var la := l * 1.047 + j
+						var le := Vector3(cos(la), 0, sin(la))
+						var ls := Vector3(-le.z, 0, le.x) * .10
+						fine.quad_n(Vector3(x, .16, z) + le * .08, Vector3(x, .24, z) + le * .20 + ls, Vector3(x, .17, z) + le * .33, Vector3(x, .24, z) + le * .20 - ls, Color(0.42, 0.63, 0.30).lightened(.05 * (l % 2)), Vector3.UP)
+		# Maiskolben, Beetrand und Vogelscheuche
+		for r: int in [0, 2]:
+			for j in 7:
+				var x := (r - 1.5) * 1.35
+				var z := -2.5 + j * .84
+				var hh := 1.0 + .35 * fposmod(j * .618 + r * .3, 1.0)
+				fine.cyl(Vector3(x + .03, hh * .52, z), Vector3(x + .10, hh * .52 + .20, z + .02), .035, .02, Color(0.90, 0.72, 0.26), 5)
+				for l in 3:
+					fine.tri_n(Vector3(x - .012, hh - .02, z), Vector3(x + .012, hh - .02, z), Vector3(x + cos(l * 2.1) * .09, hh + .16, z + sin(l * 2.1) * .09), Color(0.80, 0.66, 0.36), Vector3(cos(l * 2.1 + 1.0), .4, sin(l * 2.1 + 1.0)))
+		var rag: Color = Models.CLOTHS[int(place.info.id) % 6]
+		fine.cyl(Vector3(0, -.2, 3.15), Vector3(0, 1.75, 3.15), .035, .03, Models.WOOD, 5)
+		fine.cyl(Vector3(-.62, 1.28, 3.15), Vector3(.62, 1.32, 3.15), .028, .025, Models.WOOD, 5)
+		fine.frustum(Vector3(0, .72, 3.15), Vector2(.52, .20), Vector2(.36, .16), .64, rag)
+		for sx: float in [-1.0, 1.0]:
+			fine.frustum(Vector3(sx * .40, 1.10, 3.15), Vector2(.36, .05), Vector2(.42, .12), .24, rag.darkened(.1))
+			fine.tri_n(Vector3(sx * .60, 1.30, 3.13), Vector3(sx * .62, 1.24, 3.13), Vector3(sx * .82, 1.20, 3.13), Buildings.STRAW, Vector3.FORWARD)
+		fine.blob(Vector3(0, 1.56, 3.15), Vector3(.14, .17, .14), Color(0.80, 0.68, 0.46), 7, 5, 0.04)
+		fine.cyl(Vector3(0, 1.64, 3.15), Vector3(0, 1.66, 3.15), .27, .26, Buildings.STRAW, 9)
+		fine.cyl(Vector3(0, 1.66, 3.15), Vector3(0, 1.82, 3.15), .15, .10, Buildings.STRAW.lightened(.06), 8)
 		_sights.append(g)
 		var pl: Array = []
 		for r in 5:
@@ -234,6 +279,24 @@ func _village() -> void:
 		for i in 7:
 			var x0 := -1.35 + i * .386
 			k.hexa([Vector3(x0, 2.02, -.95), Vector3(x0 + .386, 2.02, -.95), Vector3(x0 + .386, 2.34, .60), Vector3(x0, 2.34, .60), Vector3(x0, 2.06, -.95), Vector3(x0 + .386, 2.06, -.95), Vector3(x0 + .386, 2.38, .60), Vector3(x0, 2.38, .60)] as Array[Vector3], stripe if i % 2 == 0 else Models.CREAM)
+			var c0 := (stripe if i % 2 == 0 else Models.CREAM).darkened(.05)
+			fine.tri_n(Vector3(x0, 2.04, -.955), Vector3(x0 + .386, 2.04, -.955), Vector3(x0 + .193, 1.86, -.965), c0, Vector3.FORWARD)
+			fine.tri_n(Vector3(x0, 2.04, -.955), Vector3(x0 + .386, 2.04, -.955), Vector3(x0 + .193, 1.86, -.965), c0.darkened(.2), Vector3.BACK)
+		for i in 9:
+			fine.box(Vector3(-1.0 + i * .25, .42, -.38), Vector3(.22, .52, .03), Models.WOOD.lightened(.06 + .05 * ((i * 3) % 4)))
+		fine.box(Vector3(0, .30, .1), Vector3(2.1, .04, .6), Models.WOOD)
+		Buildings.stamp(fine, "crate", Buildings.at(-.7, .32, .12, 0.0, 0.7))
+		Buildings.stamp(fine, "sacks", Buildings.at(.4, .32, .12, 0.0, 0.6))
+		Buildings.stamp(fine, "crate", Buildings.at(1.62, 0, -.1, 0.3))
+		Buildings.stamp(fine, "basket", Buildings.at(1.62, .46, -.1, 0.0, 0.85))
+		Buildings.stamp(fine, "basket", Buildings.at(-1.55, 0, -.25, 0.0, 1.1))
+		# Bananenstaude und Tücher am Querholz
+		fine.cyl(Vector3(-1.05, 2.0, -.36), Vector3(1.05, 2.0, -.36), .02, .02, Models.WOOD, 4)
+		for i in 9:
+			var a := i * 2.1
+			fine.cyl(Vector3(-.55 + cos(a) * .05, 1.90 - .035 * i, -.36 + sin(a) * .05), Vector3(-.55 + cos(a) * .15, 1.97 - .035 * i, -.36 + sin(a) * .15), .028, .016, Color(0.93, 0.80, 0.26), 4)
+		for i in 3:
+			fine.box(Vector3(.28 + i * .28, 1.80, -.36), Vector3(.22, .38 + .06 * (i % 2), .03), Models.CLOTHS[(i * 2 + int(place.info.id)) % 6])
 		for i in 4:
 			var x := -.84 + i * .56
 			k.cyl(Vector3(x, .75, 0), Vector3(x, .87, 0), .17, .25, Color(0.78, 0.60, 0.34), 10)
@@ -252,7 +315,16 @@ func _village() -> void:
 		for x: float in [-1.9, 1.9]:
 			k.cyl(Vector3(x, -.2, 0), Vector3(x, 1.95, 0), .045, .035, Models.WOOD, 6)
 		k.cyl(Vector3(-1.9, 1.88, 0), Vector3(1.9, 1.88, 0), .008, .008, Models.CREAM, 4)
+		for x: float in [-1.0, 1.0]:
+			fine.cyl(Vector3(x * 1.9, 1.86, 0), Vector3(x * 2.5, .02, 0), .008, .008, Models.CREAM, 3)
+			fine.cyl(Vector3(x * 1.72, 1.92, 0), Vector3(x * 2.08, 1.90, 0), .025, .022, Models.WOOD, 4)
+		Buildings.stamp(fine, "basket", Buildings.at(1.45, 0, -.45, 0.0, 1.1))
 		for i in 5:
+			var lh := .60 + .16 * (i % 3)
+			var lc: Color = Folk.BRIGHT[(i * 3 + int(place.info.id)) % 8]
+			for q: float in [-.16, .16]:
+				fine.box(Vector3(-1.35 + i * .62 + q, 1.885, 0), Vector3(.022, .07, .03), Models.WOOD.lightened(.3))
+			fine.box(Vector3(-1.35 + i * .62, 1.88 - .02 * (i % 3) - lh + .10, 0), Vector3(.465, .05, .022), lc.lightened(.35) if i % 2 == 0 else lc.darkened(.3), Vector3(.05 * (i % 2), 0, 0))
 			k.box(Vector3(-1.35 + i * .62, 1.88 - (.30 + .08 * (i % 3)), 0), Vector3(.46, .60 + .16 * (i % 3), .014), Folk.BRIGHT[(i * 3 + int(place.info.id)) % 8], Vector3(.05 * (i % 2), 0, 0))
 		var xf := place._k.xf
 		var pl: Array = []
@@ -305,6 +377,8 @@ func _kids(seed0: int) -> void:
 			for x: float in [-.9, .9]:
 				place._k.cyl(Vector3(x, -.2, 0), Vector3(x, 1.25, 0), .035, .03, Models.WOOD, 6)
 			place._k.cyl(Vector3(-.95, 1.22, 0), Vector3(.95, 1.22, 0), .028, .028, Models.WOOD.lightened(0.1), 6)
+			for x: float in [-.9, .9]:
+				place._n.ring(Vector3(x, 1.20, 0), Vector3(1, 1, 0).normalized(), .045, .012, Color(0.80, 0.70, 0.50), 6, 3)
 		_ball.mesh = Folk.prop("ball")
 		_ball.visibility_range_end = 130.0
 		add_child(_ball)
@@ -338,6 +412,7 @@ func _tourists(seed0: int) -> void:
 		return
 	place._place(v, place._face(v) + 0.7)
 	_van(place._k)
+	_van_fine(place._n)
 	place._box_solid(Vector3(2.0, 2.1, 4.8), Vector3(0, 1.05, 0))
 	_tour = v
 	if _sights.is_empty():
@@ -374,7 +449,34 @@ func _van(k: MeshKit) -> void:
 	k.box(Vector3(0, .50, 2.33), Vector3(1.86, .18, .14), dark)
 
 
-func _make_flames() -> Node3D:
+## Anbauten, die erst aus der Nähe auffallen
+func _van_fine(k: MeshKit) -> void:
+	var dark := Color(0.16, 0.15, 0.15)
+	var steel := Models.STEEL
+	for sx: float in [-1.0, 1.0]:
+		for z: float in [-1.45, 1.45]:
+			k.cyl(Vector3(sx * .93, .40, z), Vector3(sx * .957, .40, z), .46, .46, Color(0.26, 0.24, 0.23), 12)
+			k.cyl(Vector3(sx * .94, .38, z), Vector3(sx * .982, .38, z), .38, .35, dark.lightened(.06), 14)
+			k.cyl(Vector3(sx * .97, .38, z), Vector3(sx * .998, .38, z), .19, .16, steel.lightened(.2), 9)
+			k.cyl(Vector3(sx * .99, .38, z), Vector3(sx * 1.01, .38, z), .06, .05, dark, 6)
+		k.box(Vector3(sx * 1.0, 1.30, -1.80), Vector3(.14, .20, .06), dark)
+		k.box(Vector3(sx * .99, .46, 0), Vector3(.12, .05, 1.9), steel.darkened(.3))
+		for z: float in [-1.02, .24]:
+			k.box(Vector3(sx * .966, .92, z), Vector3(.02, .035, .15), steel)
+		k.box(Vector3(sx * .60, .66, -2.32), Vector3(.22, .07, .03), Color(0.94, 0.58, 0.16))
+	k.box(Vector3(0, .82, -2.32), Vector3(.74, .20, .03), dark)
+	for i in 4:
+		k.box(Vector3(0, .75 + i * .05, -2.34), Vector3(.72, .015, .015), steel.lightened(.2))
+	k.box(Vector3(0, .50, -2.41), Vector3(.42, .11, .015), Models.CREAM)
+	k.box(Vector3(0, .50, 2.41), Vector3(.42, .11, .015), Models.CREAM)
+	Buildings.tyre(k, Vector3(.35, .98, 2.42), Vector3.BACK, .34, .18)
+	k.cyl(Vector3(-.70, 1.95, 1.9), Vector3(-.78, 2.75, 2.1), .012, .006, dark, 3)
+	# Ferngläser und Taschen auf dem Dach
+	k.bevel(Vector3(-.3, 2.03, 1.72), Vector3(.62, .16, .34), .03, Color(0.50, 0.32, 0.20))
+	k.bevel(Vector3(.36, 2.03, 1.72), Vector3(.44, .16, .32), .03, Color(0.28, 0.40, 0.36))
+
+
+static func make_flames() -> Node3D:
 	var n := Node3D.new()
 	for i in 5:
 		var k := MeshKit.new()
@@ -400,8 +502,20 @@ func _staff_garage() -> void:
 	var a := _spot(12.0, 28.0, 2.0)
 	if a != Vector3.INF:
 		place._place(a, 0.0)
-		place._k.box(Vector3(0, .42, 0), Vector3(1.2, .84, .6), Models.WOOD)
-		place._k.box(Vector3(.2, .92, 0), Vector3(.45, .16, .28), Models.STEEL)
+		var k := place._n
+		place._k.box(Vector3(0, .82, 0), Vector3(1.2, .07, .6), Models.WOOD.lightened(.12))
+		for x: float in [-.5, .5]:
+			for z: float in [-.22, .22]:
+				place._k.box(Vector3(x, .40, z), Vector3(.09, .82, .09), Models.WOOD)
+		k.box(Vector3(0, .26, 0), Vector3(1.05, .04, .5), Models.WOOD)
+		Buildings.stamp(k, "crate", Buildings.at(-.22, .28, 0, 0.0, 0.7))
+		k.cyl(Vector3(.30, .28, 0), Vector3(.30, .52, 0), .11, .11, Color(0.24, 0.40, 0.46), 8)
+		# Amboss
+		k.frustum(Vector3(.2, .855, 0), Vector2(.28, .24), Vector2(.18, .16), .07, Models.STEEL.darkened(.25))
+		k.box(Vector3(.2, .97, 0), Vector3(.40, .10, .17), Models.STEEL)
+		k.cyl(Vector3(.40, .985, 0), Vector3(.60, 1.0, 0), .06, .015, Models.STEEL.lightened(.1), 6)
+		k.box(Vector3(-.36, .875, .1), Vector3(.30, .025, .05), Models.STEEL, Vector3(0, .5, 0))
+		k.box(Vector3(-.30, .875, -.12), Vector3(.24, .03, .03), Models.WOOD.lightened(.2), Vector3(0, -.3, 0))
 		place._box_solid(Vector3(1.2, .9, .6), Vector3(0, .45, 0))
 		_add(s, "mechanic", "work", [_step(a + Vector3(.1, 0, .62), a, "hammer", 10.0, 18.0, "hammer"), _step(_beside(a, 2.0, 1.6), c, "idle", 4.0, 8.0, "hammer")])
 	_add(s + 1, "mechanic", "work", [_step(_beside(y, 1.0, 3.2), c, "stoop", 4.0, 7.0), _step(_doors[0], c, "idle", 4.0, 8.0, "", "can"), _step(_beside(y, 3.0, 4.0), c, "sweep", 8.0, 14.0, "broom")])
@@ -448,6 +562,8 @@ func _staff_ranger() -> void:
 
 func _phase() -> int:
 	var h := Game.clock
+	if feast > 0.0 and _fire != Vector3.INF:
+		return EVENING
 	if h < DAWN or h >= NIGHT:
 		return SLEEP
 	return EVENING if h >= DUSK and _fire != Vector3.INF else DAY
@@ -555,12 +671,15 @@ func _process(dt: float) -> void:
 	var near := WorldGen.flat_dist(tp, place.info.pos) < REACH
 	if not near:
 		awake = false
+		if _crackle != null and _crackle.playing:
+			_crackle.stop()
 		return
 	if not awake:
 		awake = true
 		_settle()
 	_t += dt
 	_pound += dt * 5.2
+	feast = maxf(feast - dt, 0.0)
 	var now := _phase()
 	if now != _part:
 		_part = now
@@ -571,8 +690,31 @@ func _process(dt: float) -> void:
 	_ambience(dt)
 	if _part == DAY:
 		_play(dt, tr)
+	_pound_at = Vector3.INF
 	for p in folk:
 		_live(p, dt, tr)
+	_noises(dt)
+
+
+## Stampfen, Trommeln und das Knistern des Feuers
+func _noises(dt: float) -> void:
+	var hit := floori((_pound - PI * 0.5) / PI)
+	if _pound_at != Vector3.INF and hit != floori((_pound - dt * 5.2 - PI * 0.5) / PI):
+		Game.sfx_at("pound", _pound_at, -5.0, 55.0)
+	if _part == EVENING:
+		var b := int(_t / 0.2856)
+		if b != _beat:
+			_beat = b
+			var n: String = ["drum", "", "drum_hi", "drum_hi", "drum", "", "drum_hi", ""][b % 8]
+			if n != "":
+				Game.sfx_at(n, _fire + Vector3(0, 0.6, 0), -5.0 + _rng.randf_range(-1.5, 1.0), 120.0)
+	var burn := _flames != null and _flames.visible
+	if burn and _crackle == null:
+		_crackle = AudioKit.attach("fire", _flames, -6.0, 40.0)
+	if _crackle != null:
+		_crackle.volume_db = -6.0 + linear_to_db(maxf(AudioKit.it.level if AudioKit.it != null else 0.0, 0.001))
+		if _crackle.playing != burn:
+			_crackle.playing = burn
 
 
 func _ambience(dt: float) -> void:
@@ -902,6 +1044,7 @@ func _work(p: Dictionary, dt: float, d: float, _focus: Vector3) -> void:
 	f.hold(s.hand, s.head)
 	f.act = s.act
 	if s.act == "pound":
+		_pound_at = p.pos
 		f.phase = _pound + (PI if int(p.n) % 2 == 0 else 0.0)
 	elif s.act in ["idle", "talk", "sit"] and d < 20.0 and d > 3.0:
 		# Kurz grüßen, dann weitermachen
@@ -1136,6 +1279,11 @@ func _rest(p: Dictionary, dt: float, focus: Vector3) -> void:
 		f.act = "sit"
 	if focus == Vector3.INF and not dancer:
 		return
+
+
+## Alle feiern eine Weile am Feuer, auch am hellen Tag
+func celebrate(secs: float) -> void:
+	feast = secs
 
 
 func _exit_tree() -> void:

@@ -32,12 +32,16 @@ const TOUCH_HELP := [
 	["Gas und Bremse", "Rechts unten. Je weiter oben du drückst, desto kräftiger. Rückwärts: im Stand loslassen und die Bremse erneut drücken."],
 	["Hinweistafel antippen", "Unten in der Mitte erscheint, was gerade geht, etwa Aufträge, Einladen oder Helfen. Steht dort „halten“, den Finger liegen lassen."],
 	["Umsehen", "Auf der freien Fläche wischen."],
+	["Schalter fürs Auto", "Oben rechts „Auto“ antippen: Antrieb, Sperren, Licht, Kamera, Radio und Tagebuch. Klappt von selbst wieder zu. Wird es dunkel oder steckst du fest, erscheint der passende Schalter über den Pedalen."],
+	["Anzeige unten", "Tempo, Gang und Tank. Der Zustand des Autos erscheint, wenn er schlecht ist, ausführlich steht alles unter Pause."],
 	["Antrieb", "2H für die Piste, 4H fürs Gelände, 4L für Schlamm und Steigungen. Sperren helfen beim Freikommen."],
 	["Winde", "Erscheint, wenn ein Ankerpunkt in Reichweite ist. Danach Einziehen oder Nachgeben halten."],
+	["Auftrag", "Steht oben links. Antippen öffnet das Tagebuch."],
 	["Radio", "Antippen: an, nächster Sender. Halten: aus."],
 ]
 
 var pause := false
+var info := ""                 ## Stand der Dinge, auf dem Handy nur hier
 var _v: VBoxContainer
 var _seed: LineEdit
 
@@ -58,6 +62,8 @@ func _main() -> void:
 	_clear()
 	if pause:
 		_v.add_child(UiKit.label("Pause", 34, UiKit.ACCENT))
+		if info != "":
+			_v.add_child(UiKit.label(info, 16))
 		_v.add_child(UiKit.button("Weiterfahren", func() -> void: resume.emit()))
 		_v.add_child(UiKit.button("Tagebuch", func() -> void: journal.emit()))
 		if Game.quests.active != null:
@@ -85,8 +91,12 @@ func _main() -> void:
 			_v.add_child(dice)
 		_v.add_child(_seed)
 		_v.add_child(UiKit.button("Savanne anschauen", func() -> void: watch.emit()))
-	_v.add_child(UiKit.button("Steuerung", _help))
-	_v.add_child(UiKit.button("Optionen", _options))
+	var row: BoxContainer = HBoxContainer.new() if Game.touch and pause else VBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_v.add_child(row)
+	for b: Button in [UiKit.button("Steuerung", _help), UiKit.button("Optionen", _options)]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(b)
 	if pause:
 		_v.add_child(UiKit.button("Speichern und zum Hauptmenü", func() -> void: to_title.emit()))
 	elif not OS.has_feature("web"):

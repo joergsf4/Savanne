@@ -33,6 +33,7 @@ var surf := PackedByteArray()
 var road_d := PackedFloat32Array()
 var road_k := PackedByteArray()
 var colors := PackedByteArray()
+var tread := PackedByteArray()        ## Wie festgetreten der Boden ist (0 bis 15), nur für die Grafik
 
 ## Orte: {id, kind, name, pos, r, yaw}
 var places: Array[Dictionary] = []
@@ -344,6 +345,19 @@ func place_of_kind(kind: String) -> Dictionary:
 	return places[0]
 
 
+## Ortsnamen im Satz: „nach Kijani“, aber „zur Rangerstation“
+static func to(p: Dictionary) -> String:
+	return ("nach " if p.kind == "village" else "zur ") + str(p.name)
+
+
+static func at(p: Dictionary) -> String:
+	return ("in " if p.kind == "village" else "an der ") + str(p.name)
+
+
+static func in_yard(p: Dictionary) -> String:
+	return ("im Hof von " if p.kind == "village" else "im Hof der ") + str(p.name)
+
+
 static func flat_dist(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
@@ -573,6 +587,20 @@ func _make_surface() -> void:
 		surf.append_array(r[0] as PackedByteArray)
 		colors.append_array(r[1] as PackedByteArray)
 	_rows.clear()
+	tread.resize(N * N)
+	# Festgetretene Erde zwischen den Hütten
+	for pl in places:
+		var c := Vector2(pl.pos.x, pl.pos.z)
+		_each(c, float(pl.r) + 6.0, func(k: int, d: float) -> void:
+			if surf[k] != Surf.GRASS and surf[k] != Surf.EARTH:
+				return
+			var x := (k % N) * CELL - HALF
+			var z := (k / N) * CELL - HALF
+			var t := trodden(pl, x, z, d)
+			tread[k] = maxi(tread[k], int(t * 15.0))
+			var o := Color(0.70, 0.525, 0.36)
+			for i in 3:
+				colors[k * 3 + i] = int(lerpf(colors[k * 3 + i], o[i] * 255.0, t)))
 	for w in waters:
 		var c := Vector2(w.pos.x, w.pos.z)
 		var lvl: float = w.level
@@ -585,6 +613,12 @@ func _make_surface() -> void:
 	for m in muds:
 		_each(Vector2(m.pos.x, m.pos.z), m.r, func(k: int, _d: float) -> void:
 			_paint(k, Surf.MUD, Color(0.33, 0.235, 0.15)))
+
+
+## Wie blank der Boden in einem Ort getreten ist (0 bis 1)
+func trodden(pl: Dictionary, x: float, z: float, d: float) -> float:
+	var r: float = pl.r
+	return (1.0 - smoothstep(r * 0.62, r + 4.0, d + _fine.get_noise_2d(x * 2.0, z * 2.0) * 12.0)) * 0.92
 
 
 func _paint(k: int, s: int, c: Color) -> void:
@@ -688,7 +722,7 @@ func _make_scatter(rng: RandomNumberGenerator) -> void:
 			if not d.has(kind):
 				d[kind] = []
 			(d[kind] as Array).append(tf)
-			if float(sp[5]) > 0.0 and (kind != "rock" or scl > 0.8):
+			if float(sp[5]) > 0.0 and (kind != "rock" or scl > 0.65):
 				var ct := Vector2i(floori(x / COL_TILE), floori(z / COL_TILE))
 				if not colliders.has(ct):
 					colliders[ct] = []
@@ -836,17 +870,60 @@ func height_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RF, heights.to_byte_array()))
 
 
+## Farbe je Rasterpunkt; Alpha trägt gepackt den Untergrund für den Bodenshader:
+## Bit 0-1 Sand/Erde/Gras/Fels, Bit 2-3 trocken/Schlamm/Wasser, Bit 4-7 festgetreten
 func color_texture() -> ImageTexture:
-	return ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RGB8, colors))
+	var img := Image.create_from_data(N, N, false, Image.FORMAT_RGB8, colors)
+	img.convert(Image.FORMAT_RGBA8)
+	var b := img.get_data()
+	var code := PackedByteArray([1, 1, 1, 2, 0, 5, 3, 8])
+	for k in N * N:
+		b[k * 4 + 3] = code[surf[k]] | (tread[k] << 4)
+	return ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RGBA8, b))
 
 
+## R: Abstand zur Piste, G: Fahrspur statt Piste, B: Seite und Abstand zur Mitte (±8 m),
+## A: Weg entlang der Piste (auf und ab alle 16 m), 0 an Einmündungen
 func road_texture() -> ImageTexture:
 	var b := PackedByteArray()
-	b.resize(N * N * 2)
+	b.resize(N * N * 4)
 	for k in N * N:
-		b[k * 2] = int(road_d[k] / ROAD_MAX * 255.0)
-		b[k * 2 + 1] = 255 if road_k[k] == 1 else 0
-	return ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RG8, b))
+		b[k * 4] = int(road_d[k] / ROAD_MAX * 255.0)
+		b[k * 4 + 1] = 255 if road_k[k] == 1 else 0
+	var best := PackedFloat32Array()
+	best.resize(N * N)
+	best.fill(9.0)
+	var owner := PackedByteArray()
+	owner.resize(N * N)
+	for n in roads.size():
+		var pts: PackedVector2Array = roads[n].pts
+		var arc := 0.0
+		for s in pts.size() - 1:
+			var p := (pts[s] + Vector2(HALF, HALF)) / CELL
+			var ab := (pts[s + 1] - pts[s]) / CELL
+			var l := ab.length()
+			if l < 0.001:
+				continue
+			var t := ab / l
+			for j in range(maxi(int(minf(p.y, p.y + ab.y) - 1.2), 0), mini(int(maxf(p.y, p.y + ab.y) + 3.2), N)):
+				for i in range(maxi(int(minf(p.x, p.x + ab.x) - 1.2), 0), mini(int(maxf(p.x, p.x + ab.x) + 3.2), N)):
+					var q := Vector2(i, j) - p
+					var along := q.dot(t)
+					var side := q.cross(t)
+					var d := absf(side) if along >= 0.0 and along <= l else q.distance_to(ab * clampf(along / l, 0.0, 1.0))
+					d *= CELL
+					var k := j * N + i
+					var o := owner[k]
+					if o != 0 and o != n + 1 and d < 7.0:
+						b[k * 4 + 3] = 0
+						best[k] = minf(best[k], -1.0) if best[k] < 7.0 else 9.0
+					if best[k] >= 0.0 and d < best[k]:
+						best[k] = d
+						owner[k] = n + 1
+						b[k * 4 + 2] = clampi(int(127.5 + signf(side) * d / 8.0 * 127.5), 0, 255)
+						b[k * 4 + 3] = int(64.0 + 191.0 * absf(fposmod((arc + clampf(along, 0.0, l) * CELL) / 16.0, 2.0) - 1.0))
+			arc += l * CELL
+	return ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RGBA8, b))
 
 
 func map_texture() -> ImageTexture:

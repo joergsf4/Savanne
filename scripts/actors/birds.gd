@@ -62,6 +62,7 @@ func setup(w: WorldGen, k: String, pos: Vector3, n: int, r: float) -> void:
 ## Geier kreisen meist schon, wenn man ankommt.
 func _start_high() -> void:
 	flying = true
+	Game.sfx_at("wings", _site + Vector3(0, 1.5, 0), -2.0, 80.0)
 	_left = _rng.randf_range(_c.sky[0], _c.sky[1])
 	_head = _rng.randf() * TAU
 	_lead = home + Vector3(float(_c.r), float(_c.h), 0)
