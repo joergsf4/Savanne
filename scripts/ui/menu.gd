@@ -38,7 +38,8 @@ const TOUCH_HELP := [
 	["Antrieb", "2H für die Piste, 4H fürs Gelände, 4L für Schlamm und Steigungen. Sperren helfen beim Freikommen."],
 	["Winde", "Erscheint, wenn ein Ankerpunkt in Reichweite ist. Danach Einziehen oder Nachgeben halten."],
 	["Aufträge", "Stehen oben links. Antippen öffnet das Tagebuch. Laufen mehrere, wechselt ein Tipp auf die kleine Zeile das Ziel."],
-	["Kombinieren", "Fahrgäste, Ladung und Anhänger gehen zusammen und bringen 15 % mehr Lohn."],
+	["Aufbau", "Die Hauptgeschichte: Gebäude und Brücken entstehen Schritt für Schritt. Dazwischen bringen andere Aufträge die Baustellen voran. Den Stand zeigt das Tagebuch."],
+	["Kombinieren", "Fahrgäste, Ladung und Anhänger gehen zusammen und bringen mehr Lohn."],
 	["Fotosafari", "Langsam heranfahren und anhalten, die Gäste fotografieren von selbst. Näher dran gibt mehr Lohn, aber scheuch die Tiere nicht auf."],
 	["Radio", "Antippen: an, nächster Sender. Halten: aus."],
 ]

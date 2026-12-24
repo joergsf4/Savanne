@@ -15,6 +15,8 @@ var pen := Vector3.INF
 var life: VillageLife
 var pump: WindPump                       ## Dorfprojekt, sobald es begonnen hat
 var pump_pos := Vector3.INF
+var site: BuildingSite                   ## Bauplatz der Hauptgeschichte
+var site_pos := Vector3.INF
 var _blocks: Array[Dictionary] = []     ## Grundrisse, um die Leute herumgehen
 var _n := MeshKit.new()                  ## Feinheiten, nur aus der Nähe zu sehen
 var _g := MeshKit.new()                  ## Fensterglas und Laternen, leuchten abends
@@ -55,6 +57,7 @@ func setup(w: WorldGen, pl: Dictionary) -> void:
 			pump_pos = life._spot(12.0, r, 3.6)
 			if pump_pos != Vector3.INF:
 				break
+	_make_site()
 	_furnish()
 	var mi := _k.instance()
 	mi.visibility_range_end = 1500.0
@@ -770,6 +773,83 @@ func _tower_fine() -> void:
 	_bump(Vector3(0.6, 2.0, 0.8), Vector3(0, 1.0, -1.95))
 
 
+## Platz für das Gebäude der Hauptgeschichte: eben, frei und von der Ortsmitte her gut anzufahren
+func _make_site() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([world.seed_value, info.id, "bauplatz"])
+	var bs := INF
+	for t in 900:
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(17.0, float(info.r) + (10.0 if t < 600 else 24.0))
+		var p := world.ground(info.pos.x + cos(a) * d, info.pos.z + sin(a) * d)
+		var need := BuildingSite.R if t < 600 else BuildingSite.R - 0.9
+		var score := d + world.slope_at(p.x, p.z) * 260.0
+		if score >= bs or world.road_dist(p.x, p.z) < need + 3.6 or world.slope_at(p.x, p.z) > 0.14 or not _site_free(p, need):
+			continue
+		bs = score
+		site_pos = p
+	if site_pos == Vector3.INF:
+		push_warning("Kein Bauplatz in %s" % info.name)
+		return
+	site = BuildingSite.new()
+	add_child(site)
+	site.position = site_pos
+	site.rotation.y = _face(site_pos)
+	site.setup(self, _site_kind())
+	life._taken.append({"p": site_pos, "r": BuildingSite.R})
+
+
+func _site_free(p: Vector3, r: float) -> bool:
+	if clearance(p) < r or world.river_dist(p.x, p.z) < 26.0:
+		return false
+	if pump_pos != Vector3.INF and WorldGen.flat_dist(p, pump_pos) < r + 4.0:
+		return false
+	for q in life._taken:
+		if WorldGen.flat_dist(q.p, p) < r + float(q.r) * 0.9:
+			return false
+	for l: Array in [world.waters, world.muds, world.trials]:
+		for q: Dictionary in l:
+			if WorldGen.flat_dist(q.pos, p) < r + float(q.r) + 8.0:
+				return false
+	for q in doors:
+		if WorldGen.flat_dist(q, p) < r + 1.4:
+			return false
+	# Haltepunkt und Weg dorthin
+	var d := ((info.pos as Vector3) - p) * Vector3(1, 0, 1)
+	d = d.normalized()
+	for m: float in [6.5, BuildingSite.FRONT, 12.5, 15.5]:
+		if clearance(p + d * m) < 2.3 or _tree_near(p + d * m, 2.0):
+			return false
+	for f in _busy_spots():
+		if WorldGen.flat_dist(f, p) < r + 0.5:
+			return false
+	return not _tree_near(p, r)
+
+
+func _busy_spots() -> Array:
+	var out: Array = []
+	for f in life.folk:
+		for s: Dictionary in f.plan:
+			out.append(s.at)
+	return out
+
+
+func _tree_near(p: Vector3, r: float) -> bool:
+	var c := Vector2i(floori(p.x / WorldGen.COL_TILE), floori(p.z / WorldGen.COL_TILE))
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			for o: Dictionary in world.colliders.get(c + Vector2i(x, y), []):
+				if WorldGen.flat_dist(o.pos, p) < r + float(o.r) + 0.4:
+					return true
+	return false
+
+
+func _site_kind() -> String:
+	if not world.has_meta("aufbau"):
+		world.set_meta("aufbau", Campaign.new(world))
+	return str((world.get_meta("aufbau") as Campaign).at_place(info.id).get("kind", "hall"))
+
+
 ## Baustand des Brunnens zeigen, 0 = abgesteckt
 func set_pump(stage: int) -> void:
 	if pump_pos == Vector3.INF:
@@ -831,6 +911,8 @@ func _open(p: Vector3, r: float, wall := 0.7) -> bool:
 	if WorldGen.flat_dist(p, yard_pos) < r + 10.0 or WorldGen.flat_dist(p, board_pos) < r + 7.0 or WorldGen.flat_dist(p, info.pos) < 17.0:
 		return false
 	if pump_pos != Vector3.INF and WorldGen.flat_dist(p, pump_pos) < r + 4.5:
+		return false
+	if site != null and (WorldGen.flat_dist(p, site_pos) < r + BuildingSite.R + 1.2 or WorldGen.flat_dist(p, site.drop()) < r + 4.5):
 		return false
 	for d in doors:
 		if WorldGen.flat_dist(p, d) < r + 1.6:

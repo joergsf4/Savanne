@@ -33,6 +33,22 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 - An jedem Ort steht ein Schwarzes Brett. Im Ort anhalten und **A** drücken: Aufträge, Tanken, an Werkstatt und Rangerstation auch Reparatur. Umbauten gibt es in der Werkstatt.
 - Fahrzeuge: In der Werkstatt lassen sich fünf weitere kaufen, gewechselt wird kostenlos in jedem Ort, solange nichts an Bord ist. Keines ist rundum besser. Im passenden Fahrzeug bringt ein Auftrag 25 % mehr Lohn, am Brett steht, welches ideal ist. Was ein Fahrzeug nicht kann, ist mit Begründung gesperrt; der Geländewagen kann alles. Jedes hat eigenen Tank und Zustand, Umbauten gelten für alle.
 - Die ersten drei Aufträge sind zum Üben: Wasser liefern, einen Baumstamm mit der Winde wegziehen, einen Heuanhänger bringen. Danach wechselt der Aushang jeden Tag.
+- Hauptgeschichte „Aufbau“: Nach den drei Übungsaufträgen meldet sich eine Ingenieurin per Funk. In jedem Ort fehlt ein besonderes Gebäude, dazu kommen zwei Brücken über den Fluss, verteilt auf vier Kapitel. Erst die Ingenieurin hinbringen, dann Baulager, Bauarbeiter und Material oder Maschinen; bei den Brücken auch vermessen, Bagger, Stahlträger und Bohlen. Nach jedem Bauschritt ruht die Baustelle, bis zwei andere Aufträge erledigt sind. Sie zählen für alle Baustellen zugleich, nur die Fahrschule zählt nicht. Höchstens drei Projekte sind gleichzeitig offen, ein Abbruch kostet keinen Baufortschritt. Den Stand zeigen Tagebuch und Karte (Kegel: Baustelle).
+- Was gebaut ist, hilft überall:
+
+| Bau | Vorteil |
+|---|---|
+| Prüfhalle (Werkstatt) | Reparaturen kosten die Hälfte |
+| OP-Trakt (Klinik) | 25 % mehr Zeit bei Medizinaufträgen |
+| Tierwaisenhaus (Rangerstation) | Tierrettung und Wildhüter zahlen 15 % mehr |
+| Raststätte (Tankstellen) | Diesel dort 30 % billiger |
+| Schule, Markthalle, Getreidemühle (Dörfer) | Fahrgäste, Lieferungen, Anhänger zahlen je 15 % mehr |
+| Ziegelei | nur noch ein Auftrag zwischen zwei Bauschritten |
+| Funkhaus | Suchgebiete um ein Drittel kleiner |
+| Solarwerk | Straßenlampen, Notrufe und Vermisstensuchen zahlen 15 % mehr |
+| Gemeindehaus (nur auf Karten mit sieben Dörfern) | Kombinieren bringt 25 statt 15 % mehr |
+| Brücken | Abkürzung über den Fluss ohne Furt |
+
 - Aufträge kombinieren: Bis zu drei laufen zugleich, solange der Platz reicht. Es gibt einmal Fahrgäste, einmal Ladefläche und einmal Anhänger; zwei Aufträge mit Fahrgästen gehen also nicht zusammen. Am Brett hängt oft etwas mit demselben Ziel. Wer kombiniert fährt, bekommt 15 % Zuschlag. Der Einsatz mit den Wildhütern braucht das leere Auto. **Q** (oder die Zeile im HUD antippen) wechselt das Ziel, im Tagebuch geht es auch.
 - Fotosafari: Touristen zu zwei oder drei Tierplätzen fahren. Die Anzeige sagt, wie nah es sein muss und wie schnell es höchstens sein darf. Im Stand steigen die Gäste aus und fotografieren, von nahem gibt es mehr Lohn. Wer Gas gibt, ruft sie zurück. Bei Löwen bleiben alle im Wagen. Laufen die Tiere weg, sinkt die Laune der Gäste; dann abwarten und leiser wiederkommen.
 - Dorfprojekt: Ein Dorf nach dem anderen baut einen Brunnen mit Windrad. Ziegel, Wasser und Holz sind Aufträge am Schwarzen Brett, Pumpe und Windrad kosten eine Spende von 250 Münzen im Ortsmenü. Der Bau wächst sichtbar mit, am Ende feiert das Dorf und zahlt künftig 10 % mehr Lohn.
@@ -112,6 +128,8 @@ Das Fahrgefühl lässt sich über `garage.gd` und die Konstanten oben in `script
 Menschen entstehen in `scripts/art/folk.gd` (Körper, Kleidung, Werkzeug), `scripts/art/faces.gd` (Köpfe, Gesichter, Frisuren) und `scripts/actors/figure.gd` (Bewegung), der Tagesablauf der Orte in `scripts/actors/village_life.gd`. `-- menschen out/menschen` fotografiert sie wie die Tiere, `-- gesicht <Ordner>` die Gesichter und `-- bewegung film <Ordner> <Name>` Bildfolgen der Bewegungen. Das Ein- und Aussteigen steht in `scripts/actors/boarding.gd`; die Tabelle `PORTS` nennt je Fahrzeug Tür, Standplatz, Tritte und Griff. Die Türen schneidet `vehicle_model.gd` beim ersten Öffnen aus der Karosserie, welche es gibt, sagt `_doors()` im jeweiligen Modell.
 
 Die Landschaft: Bodenstruktur in `shaders/terrain.gdshader` und `scripts/world/ground_texture.gd`, Pflanzen mit Varianten und Fernstufen in `scripts/art/flora.gd`, Gebäudeteile in `scripts/art/buildings.gd`, Felsen und Termitenhügel in `scripts/art/stones.gd`, Wegweiser, Wracks und Steinmännchen in `scripts/world/landmarks.gd`. Die Tests `boden`, `flora` und `bauten` fotografieren sie (`-- flora <Ordner> <Seed>`, nicht headless).
+
+Die Hauptgeschichte: Projekte, Kapitel, Texte und Vorteile stehen in `scripts/quests/campaign.gd` (`REST` = andere Aufträge zwischen zwei Schritten, `OPEN` = Projekte zugleich), die Fahrten dazu in `build_step()` in `quest_factory.gd`. `scripts/world/bridges.gd` sucht die Brückenstellen, `bridge_work.gd` baut sie stufenweise, `building_site.gd` die Baustellen in den Orten, `scripts/art/landmark_buildings.gd` die elf Gebäude. Auf der Fahrbahn gilt `WorldGen.floor_at()` statt der Geländehöhe. Bilder: `-- aufbau bilder <Ordner> [Uhrzeit] [Stufen] [Art,Art]` und `-- bruecke 3 <Ordner> bilder` (nicht headless).
 
 Alle Tiere entstehen in `scripts/art/fauna.gd` (Form) und `scripts/actors/critter.gd` (Bewegung). `godot --path . --resolution 800x640 res://tests/runner.tscn -- zoo out/zoo` fotografiert jede Art in fünf Posen.
 

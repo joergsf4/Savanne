@@ -44,6 +44,9 @@ var trials: Array[Dictionary] = []       ## Schlüsselstellen, siehe trials.gd
 var _trial_tiles: Dictionary = {}
 var peaks: Array[Dictionary] = []
 var roads: Array[Dictionary] = []
+var bridges: Array[Dictionary] = []      ## Stellen für neue Brücken, siehe bridges.gd
+var spurs: Array[Dictionary] = []        ## Stichpisten dorthin: {pts, kind, bridge, side}
+var decks: Array[Dictionary] = []        ## befahrbare Brücken, erst nach dem Bau
 var herd_spots: Array[Dictionary] = []
 var wild_spots: Array[Dictionary] = []   ## Tiere mit eigenem Verhalten (Wasser, Luft, Bau)
 ## Vector2i(Kachel) -> {Art: Array[Transform3D]}
@@ -136,6 +139,7 @@ func generate() -> void:
 	_make_herds(rng)
 	_make_wildlife()
 	Trials.find(self)
+	Bridges.plan(self)
 	_step(1.0, 6)
 
 
@@ -312,6 +316,21 @@ func road_dist(x: float, z: float) -> float:
 	var j := int(fz)
 	var k := j * N + i
 	return lerpf(lerpf(road_d[k], road_d[k + 1], fx - i), lerpf(road_d[k + N], road_d[k + N + 1], fx - i), fz - j)
+
+
+## Fahrbahn einer fertigen Brücke an dieser Stelle: Höhe der Bohlen, -INF wenn dort keine ist
+func deck_at(x: float, z: float) -> float:
+	for d in decks:
+		var p := Vector2(x - d.mid.x, z - d.mid.z)
+		var n := Vector2(d.dir.x, d.dir.z)
+		if absf(p.dot(n)) < float(d.len) * 0.5 + 1.4 and absf(p.cross(n)) < Bridges.HALF_W + 0.3:
+			return float(d.top)
+	return -INF
+
+
+## Wie ground(), aber oben auf der Brücke
+func floor_at(x: float, z: float) -> Vector3:
+	return Vector3(x, maxf(height_at(x, z), deck_at(x, z)), z)
 
 
 func surface_at(x: float, z: float) -> int:
@@ -641,7 +660,7 @@ func _paint(k: int, s: int, c: Color) -> void:
 	colors[k * 3 + 2] = int(clampf(c.b * j, 0, 1) * 255)
 
 
-func _surface_row(j: int) -> void:
+func _surface_row(j: int, i0 := 0, i1 := N) -> void:
 	var rw := _river_w[j]
 	var rh := _river_h[j]
 	var sr := PackedByteArray()
@@ -649,7 +668,7 @@ func _surface_row(j: int) -> void:
 	sr.resize(N)
 	cr.resize(N * 3)
 	var z := j * CELL - HALF
-	for i in N:
+	for i in range(i0, i1):
 		var x := i * CELL - HALF
 		var k := j * N + i
 		var hx := heights[k + (1 if i < N - 1 else 0)] - heights[k - (1 if i > 0 else 0)]
@@ -907,8 +926,9 @@ func road_texture() -> ImageTexture:
 	best.fill(9.0)
 	var owner := PackedByteArray()
 	owner.resize(N * N)
-	for n in roads.size():
-		var pts: PackedVector2Array = roads[n].pts
+	var all := roads + spurs
+	for n in all.size():
+		var pts: PackedVector2Array = all[n].pts
 		var arc := 0.0
 		for s in pts.size() - 1:
 			var p := (pts[s] + Vector2(HALF, HALF)) / CELL

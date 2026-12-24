@@ -93,7 +93,8 @@ func _process(dt: float) -> void:
 			var q := global_position + w * minf(v * dt, d.length())
 			if _place != null:
 				q += _place.push(q, 0.3)
-			global_position = Game.world.ground(q.x, q.z)
+			var deck := Game.world.deck_at(q.x, q.z)
+			global_position = Vector3(q.x, deck, q.z) if deck > -INF and global_position.y > deck - 1.0 else Game.world.ground(q.x, q.z)
 			rotation.y = lerp_angle(rotation.y, atan2(-w.x, -w.z), minf(dt * 8.0, 1.0))
 	elif watch != Vector3.INF:
 		var d := watch - global_position

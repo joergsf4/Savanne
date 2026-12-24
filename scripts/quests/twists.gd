@@ -11,7 +11,7 @@ const HELP_PAY := 45
 
 ## Beim Annehmen auslosen
 static func plan(q: Quest, force := "") -> void:
-	if force == "" and (Game.auto_test or Game.done_count < 3 or q.extra in ["intro", "mate", "project"] or q.time_left >= 0.0 or not q.twist.is_empty()):
+	if force == "" and (Game.auto_test or Game.done_count < 3 or q.extra in ["intro", "mate", "project", "main"] or q.time_left >= 0.0 or not q.twist.is_empty()):
 		return
 	if not q.kind in ["delivery", "passenger", "trailer", "safari", "breakdown"] or _timed(q):
 		return

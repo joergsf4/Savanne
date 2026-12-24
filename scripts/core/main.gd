@@ -263,6 +263,12 @@ func build_land(into: Node3D, w: WorldGen, slow := false) -> Dictionary:
 	var tr := Trials.new()
 	into.add_child(tr)
 	tr.setup(w)
+	var works: Array[BridgeWork] = []
+	for b in w.bridges:
+		var bw := BridgeWork.new()
+		into.add_child(bw)
+		bw.setup(w, b)
+		works.append(bw)
 	into.add_child(DayCycle.new())
 	var t := Truck.new()
 	t.world = w
@@ -291,7 +297,7 @@ func build_land(into: Node3D, w: WorldGen, slow := false) -> Dictionary:
 	var duo := Duo.new()
 	into.add_child(duo)
 	duo.setup(w)
-	return {"truck": t, "settlements": places, "herds": herds, "yards": yards}
+	return {"truck": t, "settlements": places, "herds": herds, "yards": yards, "bridges": works}
 
 
 func _build() -> void:
@@ -305,6 +311,7 @@ func _build() -> void:
 	root.add_child(qm)
 	qm.setup(world, land.yards)
 	qm.settlements.assign(land.settlements)
+	qm.bridges.assign(land.bridges)
 	Game.quests = qm
 	qm.herds.assign(land.herds)
 	qm.finished.connect(_on_finished)
@@ -333,6 +340,9 @@ func _build() -> void:
 	qm.stepped.connect(hud.fade_banner)
 	qm.well_done.connect(func(n: String) -> void: hud.banner("Das Wasser läuft!", ["%s feiert den neuen Brunnen am Dorffeuer. Bleib doch einen Moment." % n, "Ansehen +20, Aufträge aus dem Dorf bringen künftig 10 % mehr Lohn."] as Array[String]))
 	qm.show_wells()
+	qm.show_sites()
+	qm.chapter.connect(func(n: int) -> void: hud.banner("Kapitel %d: %s" % [n, Campaign.TITLES[n]], [Campaign.INTRO[n], "Was gebaut wird, steht im Tagebuch und auf der Karte."] as Array[String], [], true))
+	qm.finale.connect(_on_finale)
 	var pad := TouchPad.new()
 	pad.hud = hud
 	pad.truck = truck
@@ -559,8 +569,20 @@ func _on_finished(q: Quest, pay: int, quality: float) -> void:
 	if quality < 0.95:
 		l.append("Unterwegs hat es ganz schön gerumpelt (%d %%)." % int(quality * 100))
 	if q.combo:
-		l.append("Kombiniert gefahren: 15 % Zuschlag.")
+		l.append("Kombiniert gefahren: %d %% Zuschlag." % (roundi(Game.quests.combo() * 100.0) - 100))
+	if q.has_meta("built"):
+		var p: Dictionary = q.get_meta("built")
+		hud.banner("Fertig gebaut!", l, q.get_meta("stars", []))
+		hud.banner("%s %s!" % [p.name, "ist offen" if p.kind == "bridge" else "steht"], ["Ab jetzt: %s." % Campaign.KINDS[p.kind].perk] as Array[String], [], true)
+		return
 	hud.banner("Geschafft!", l, q.get_meta("stars", []))
+
+
+## Alles gebaut: Schlussbild mit Bilanz
+func _on_finale(village: String) -> void:
+	var c := Game.quests.campaign
+	var b := c.projects.filter(func(p: Dictionary) -> bool: return p.kind == "bridge").size()
+	hud.banner("Danke für alles!", ["%s feiert, und die ganze Gegend feiert mit." % village, "%d Gebäude und %d Brücken stehen, weil du gefahren bist." % [c.projects.size() - b, b], "%d Aufträge, %d km, %d Sterne in %s." % [Game.done_count, int(truck.odometer / 1000.0), Stars.total(), "einem Tag" if Game.day == 1 else "%d Tagen" % Game.day], "Bleib, solange du magst. Morgen gibt es wieder Arbeit."] as Array[String], [], true)
 
 
 func _notification(what: int) -> void:

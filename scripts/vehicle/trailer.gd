@@ -372,6 +372,81 @@ func _cargo(c: MeshKit, t: MeshKit, m: MeshKit) -> void:
 			for i in 24:
 				var q := Vector3(-0.45 + 0.30 * (i % 4), 0.45 + 0.20 * (i / 12), -0.65 + 0.62 * ((i / 4) % 3))
 				c.box(q, Vector3(0.28, 0.18, 0.58), Color(0.72, 0.36, 0.24).lightened(0.04 * ((i * 5) % 4)))
+		"camp":
+			# Zusammengerollte Zelte, Kisten, Werkzeug, Kessel
+			for i in 3:
+				c.cyl(Vector3(-0.62, 0.50 + 0.26 * (i / 2), -0.90 + 0.34 * (i % 2) + 0.17 * (i / 2)), Vector3(0.62, 0.50 + 0.26 * (i / 2), -0.90 + 0.34 * (i % 2) + 0.17 * (i / 2)), 0.16, 0.16, [Color(0.86, 0.80, 0.64), Color(0.62, 0.66, 0.46), Color(0.80, 0.72, 0.56)][i], 10)
+			for q: Array in [[Vector3(-0.36, 0.34, 0.05), Vector3(0.6, 0.45, 0.6)], [Vector3(0.34, 0.34, 0.10), Vector3(0.62, 0.36, 0.7)], [Vector3(-0.2, 0.80, 0.08), Vector3(0.5, 0.30, 0.5)]]:
+				Buildings.crate(c, q[1], TruckModel.WOOD.lightened(0.2), q[0])
+			m.cyl(Vector3(0.38, 0.72, 0.08), Vector3(0.38, 0.95, 0.08), 0.20, 0.23, TruckModel.STEEL, 12)
+			for i in 4:
+				c.cyl(Vector3(-0.45 + 0.13 * i, 0.42, 0.55), Vector3(-0.50 + 0.15 * i, 1.25 + 0.05 * i, 1.15), 0.02, 0.02, TruckModel.WOOD.lightened(0.1), 5)
+				m.box(Vector3(-0.50 + 0.15 * i, 1.28 + 0.05 * i, 1.17), Vector3(0.12, 0.18, 0.02), TruckModel.STEEL)
+			t.cyl(Vector3(0.40, 0.36, 0.85), Vector3(0.40, 0.86, 0.85), 0.22, 0.22, Color(0.20, 0.36, 0.52), 12)
+		"mixer":
+			var y := Color(0.92, 0.62, 0.14)
+			for sx: float in [-0.45, 0.45]:
+				t.cyl(Vector3(sx, 0.36, -0.45), Vector3(sx * 0.7, 1.10, 0.05), 0.05, 0.05, TruckModel.BLACK, 6)
+				t.cyl(Vector3(sx, 0.36, 0.55), Vector3(sx * 0.7, 1.10, 0.05), 0.05, 0.05, TruckModel.BLACK, 6)
+			p_drum(c, y)
+			c.bevel(Vector3(0, 0.62, -0.72), Vector3(0.62, 0.52, 0.46), 0.05, y.darkened(0.12))
+			t.box(Vector3(0, 0.62, -0.96), Vector3(0.40, 0.30, 0.03), TruckModel.BLACK)
+			for i in 3:
+				c.blob(Vector3(-0.45 + 0.42 * i, 0.44, 0.98), Vector3(0.22, 0.12, 0.26), Color(0.78, 0.74, 0.66).darkened(0.05 * i), 8, 4, 0.05, i)
+		"digger":
+			var y := Color(0.95, 0.70, 0.12)
+			for sx: float in [-0.42, 0.42]:
+				t.bevel(Vector3(sx, 0.48, 0.15), Vector3(0.24, 0.28, 1.35), 0.09, TruckModel.BLACK)
+				for i in 7:
+					t.box(Vector3(sx, 0.625, -0.42 + i * 0.19), Vector3(0.26, 0.03, 0.08), TruckModel.TRIM)
+				m.cyl(Vector3(sx - 0.13, 0.48, -0.36), Vector3(sx + 0.13, 0.48, -0.36), 0.10, 0.10, TruckModel.STEEL, 10)
+				m.cyl(Vector3(sx - 0.13, 0.48, 0.66), Vector3(sx + 0.13, 0.48, 0.66), 0.10, 0.10, TruckModel.STEEL, 10)
+			c.bevel(Vector3(0, 0.88, 0.42), Vector3(0.92, 0.42, 0.86), 0.06, y)
+			t.box(Vector3(0, 0.88, 0.86), Vector3(0.6, 0.22, 0.02), TruckModel.BLACK)
+			for sx: float in [-0.40, 0.40]:
+				for z: float in [-0.02, 0.62]:
+					t.cyl(Vector3(sx, 1.05, z), Vector3(sx, 1.88, z), 0.03, 0.03, TruckModel.BLACK, 6)
+			c.bevel(Vector3(0, 1.92, 0.30), Vector3(0.98, 0.07, 0.86), 0.02, y)
+			t.bevel(Vector3(0, 1.22, 0.42), Vector3(0.42, 0.30, 0.16), 0.03, TruckModel.TRIM)
+			# Arm: hoch, geknickt, Schaufel vor der Deichsel abgelegt
+			c.cyl(Vector3(0, 0.95, -0.05), Vector3(0, 1.72, -0.62), 0.09, 0.08, y, 6)
+			c.cyl(Vector3(0, 1.72, -0.62), Vector3(0, 0.92, -1.02), 0.075, 0.06, y.darkened(0.06), 6)
+			m.cyl(Vector3(0, 1.10, -0.02), Vector3(0, 1.55, -0.42), 0.03, 0.03, TruckModel.CHROME, 6)
+			c.box(Vector3(0, 0.76, -0.98), Vector3(0.42, 0.32, 0.30), y.darkened(0.25), Vector3(0.3, 0, 0))
+			for i in 4:
+				m.box(Vector3(-0.15 + 0.10 * i, 0.60, -1.06), Vector3(0.05, 0.10, 0.05), TruckModel.STEEL)
+		"steel":
+			var red := Color(0.62, 0.24, 0.16)
+			for z: float in [-0.75, 0.85]:
+				c.box(Vector3(0, 0.40, z), Vector3(1.3, 0.12, 0.14), TruckModel.WOOD)
+			for i in 5:
+				var x := -0.48 + 0.32 * (i % 4) if i < 4 else 0.0
+				var y := 0.62 if i < 4 else 0.94
+				c.box(Vector3(x, y, 0.35), Vector3(0.03, 0.26, 3.6), red.lightened(0.03 * i))
+				for e: float in [-0.13, 0.13]:
+					c.box(Vector3(x, y + e, 0.35), Vector3(0.20, 0.03, 3.6), red.lightened(0.05 + 0.03 * i))
+			for z: float in [-0.7, 0.8]:
+				t.box(Vector3(0, 0.80, z), Vector3(1.34, 0.02, 0.07), TruckModel.ORANGE)
+			c.box(Vector3(0, 0.92, 2.17), Vector3(0.36, 0.30, 0.02), Color(0.92, 0.16, 0.10))
+		"panels":
+			for i in 7:
+				var x := -0.52 + 0.17 * i
+				m.box(Vector3(x, 0.98, 0.05), Vector3(0.045, 1.10, 2.0), Color(0.76, 0.78, 0.80), Vector3(0, 0, 0.10))
+				c.box(Vector3(x - 0.028, 0.98, 0.05), Vector3(0.02, 1.02, 1.92), Color(0.10, 0.17, 0.36), Vector3(0, 0, 0.10))
+				for z: float in [-0.6, 0.05, 0.7]:
+					c.box(Vector3(x - 0.042, 0.98, z), Vector3(0.006, 1.0, 0.02), Color(0.62, 0.68, 0.76), Vector3(0, 0, 0.10))
+			for z: float in [-0.85, 0.95]:
+				c.box(Vector3(0, 0.48, z), Vector3(1.34, 0.26, 0.08), TruckModel.WOOD.lightened(0.15))
+				t.box(Vector3(-0.05, 1.56, z), Vector3(1.24, 0.02, 0.07), TruckModel.ORANGE)
+		"millstone":
+			for q: Array in [[Vector3(0, 0.50, -0.42), 0.0], [Vector3(0, 0.50, 0.62), 0.0]]:
+				var o: Vector3 = q[0]
+				c.cyl(o - Vector3(0, 0.13, 0), o + Vector3(0, 0.17, 0), 0.51, 0.51, Color(0.66, 0.60, 0.52), 20, Color(0.74, 0.68, 0.60))
+				c.cyl(o + Vector3(0, 0.165, 0), o + Vector3(0, 0.18, 0), 0.12, 0.12, Color(0.20, 0.17, 0.15), 10)
+				for i in 10:
+					var a := TAU * i / 10.0
+					c.box(o + Vector3(cos(a) * 0.31, 0.172, sin(a) * 0.31), Vector3(0.32, 0.01, 0.03), Color(0.52, 0.46, 0.40), Vector3(0, -a, 0))
+			t.box(Vector3(0, 0.70, 0.10), Vector3(1.36, 0.02, 0.07), TruckModel.ORANGE)
 		"goats":
 			for sx: float in [-0.73, 0.73]:
 				for y: float in [0.90, 1.08]:
@@ -387,3 +462,18 @@ func _cargo(c: MeshKit, t: MeshKit, m: MeshKit) -> void:
 				g.rotation.y = [0.3, 2.8, -0.4, 3.4][i]
 				g.run_alone(i * 5 + 1)
 				add_child(g)
+
+
+## Trommel des Betonmischers, schräg nach hinten geöffnet
+func p_drum(c: MeshKit, col: Color) -> void:
+	var a := Vector3(0, 0.98, -0.30)
+	var b := Vector3(0, 1.42, 0.62)
+	var d := (b - a).normalized()
+	c.cyl(a - d * 0.14, a + d * 0.12, 0.26, 0.48, col.lightened(0.05), 14)
+	c.cyl(a + d * 0.12, a + d * 0.55, 0.48, 0.48, col, 14)
+	c.cyl(a + d * 0.55, b, 0.48, 0.28, col.lightened(0.08), 14, Color(0.24, 0.22, 0.20))
+	for i in 12:
+		var an := TAU * i / 12.0
+		var x := Vector3.RIGHT
+		var y := d.cross(x)
+		c.box(a + d * 0.33 + (x * cos(an) + y * sin(an)) * 0.50, Vector3(0.06, 0.06, 0.06), TruckModel.STEEL)

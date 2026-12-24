@@ -29,7 +29,7 @@ var late := false
 var cargo := {}
 var entities: Array = []
 var thanks := "Vielen Dank!"
-var extra := ""                ## Herkunft: intro, night, project, mate (passt zum Ziel), board
+var extra := ""                ## Herkunft: intro, night, project, mate (passt zum Ziel), board, radio, main
 var level := 1                 ## 1 leicht, 2 mittel, 3 schwer
 var bonus := {}                ## Bonusziel, siehe stars.gd
 var run := {}                  ## was bisher geschah: Zeit, Schaden, Winde
@@ -134,6 +134,8 @@ func tags() -> Array[String]:
 	var d := demand()
 	if kind == "project":
 		out.append("trailer" if d.hitch else "delivery")
+	if kind == "main":
+		out.append("trailer" if d.hitch else "passenger")
 	if kind in ["delivery", "breakdown"] and d.kg <= 100.0:
 		out.append("light")
 	if d.winch:

@@ -9,7 +9,7 @@ func run() -> void:
 	var a := OS.get_cmdline_user_args()
 	if a.size() > 1:
 		n = a[1].to_int()
-	for s in range(1, n + 1):
+	for s in range(a[2].to_int() if a.size() > 2 else 1, n + 1):
 		var t0 := Time.get_ticks_msec()
 		var w := WorldGen.new(s)
 		w.generate()
@@ -44,6 +44,14 @@ func run() -> void:
 			bad.append("Tankstellen fehlen")
 		if w.waters.is_empty() or w.muds.size() < 6 or w.herd_spots.size() < 6:
 			bad.append("zu wenig Wasser/Schlamm/Herden")
+		if w.bridges.size() != 2:
+			bad.append("%d statt 2 Brücken" % w.bridges.size())
+		for b in w.bridges:
+			for e: Dictionary in b.sides:
+				if w.river_dist(e.pos.x, e.pos.z) < 4.0 or w.slope_at(e.pos.x, e.pos.z) > 0.35:
+					bad.append("Haltepunkt an der %s ungünstig" % b.name)
+			if float(b.top) < 300.0:
+				bad.append("%s spart höchstens %.0f m" % [b.name, b.top])
 		var kinds := {"mud": 0, "sand": 0, "hill": 0}
 		for t in w.trials:
 			kinds[t.kind] += 1

@@ -197,7 +197,8 @@ func _lay(cells: Array[Vector2i], kind: int) -> void:
 	w.roads.append({"pts": pts, "kind": kind})
 
 
-func _carve(pts: PackedVector2Array, hs: PackedFloat32Array, kind: int) -> void:
+## Gibt die berührten Rasterpunkte zurück
+func _carve(pts: PackedVector2Array, hs: PackedFloat32Array, kind: int, width := 0.0, blend := 0.0) -> Dictionary:
 	var near: Dictionary = {}
 	for s in pts.size() - 1:
 		var a := pts[s]
@@ -219,14 +220,16 @@ func _carve(pts: PackedVector2Array, hs: PackedFloat32Array, kind: int) -> void:
 				var k := j * WorldGen.N + i
 				if not near.has(k) or d < (near[k] as Vector2).x:
 					near[k] = Vector2(d, lerpf(hs[s], hs[s + 1], t))
-	var width := 5.5 if kind == 0 else 3.5
-	var blend := 14.0 if kind == 0 else 8.0
+	if width == 0.0:
+		width = 5.5 if kind == 0 else 3.5
+		blend = 14.0 if kind == 0 else 8.0
 	for k: int in near:
 		var v: Vector2 = near[k]
 		w.heights[k] = lerpf(v.y, w.heights[k], smoothstep(width, width + blend, v.x))
 		if v.x < w.road_d[k]:
 			w.road_d[k] = v.x
 			w.road_k[k] = kind
+	return near
 
 
 func _smooth() -> void:

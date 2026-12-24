@@ -46,9 +46,12 @@ func _fill() -> void:
 	for q in qm.offers_for(place):
 		var no := qm.why_not(q)
 		var head := "Gleiches Ziel, " if q.extra == "mate" else ""
-		var pay := int(qm.pay_of(q) * (QuestManager.COMBO if no == "" and not qm.running.is_empty() else 1.0))
+		if q.kind == "main":
+			head = "Kapitel %d, " % qm.campaign.chapter()
+		var pay := int(qm.pay_of(q) * (qm.combo() if no == "" and not qm.running.is_empty() else 1.0))
 		var ob := _wide(left, "%s%s, %s: %s\n%s\n%s%s" % [head, QuestFactory.LABELS[q.kind], Stars.LEVELS[q.level], q.title, q.text, "Bonusstern: %s\n" % Stars.text(q) if no == "" and not q.bonus.is_empty() else "", ("Lohn bis %d Münzen" % pay if no == "" else no + ".") + _ideal(q)], _take.bind(q), 540.0)
 		ob.disabled = no != ""
+	_works(left)
 	_well(left)
 	var garage: bool = place.kind == "garage"
 	if garage or Game.cars.size() > 1:
@@ -59,21 +62,27 @@ func _fill() -> void:
 		_wide(right, "Umbauten: %s" % ("alle eingebaut" if open == 0 else "noch %d zu haben" % open), _parts)
 	right.add_child(UiKit.label("Versorgung", 22))
 	var pumps: bool = garage or place.kind == "fuel"
-	var price := 1.0 if pumps else 1.5
+	var cafe := qm.campaign.perk("rest", int(place.id))
+	var half := qm.campaign.perk("shed")
+	var price := (1.0 if pumps else 1.5) * (0.7 if cafe else 1.0)
 	var liters := minf(t.tank_size() - t.fuel, Game.money / price)
 	var full := t.tank_size() - t.fuel < 1.0
 	var fb := _wide(right, "Tank ist voll" if full else "Tanken: %d l für %d Münzen" % [int(liters), int(ceilf(liters * price))], _fuel.bind(liters, price))
 	fb.disabled = liters < 1.0
+	if cafe:
+		right.add_child(UiKit.label("Die Raststätte läuft: Diesel kostet hier 30 % weniger.", 15, UiKit.GREEN))
 	if not pumps:
 		right.add_child(UiKit.label("Diesel aus dem Kanister. An Zapfsäulen ist er ein Drittel billiger.", 15))
 	if Game.money < 10 and t.fuel < 12.0:
 		_wide(right, "Um einen Kanister bitten (15 l geschenkt)", _gift)
 	if garage or place.kind == "ranger":
 		var need := 100.0 - t.condition
-		var rate := 1.2 if garage else 1.8
+		var rate := (1.2 if garage else 1.8) * (0.5 if half else 1.0)
 		var amt := minf(need, Game.money / rate)
 		var rb := _wide(right, "Auto ist in Ordnung" if need < 1.0 else "Reparieren: +%d %% für %d Münzen" % [int(amt), int(ceilf(amt * rate))], _repair.bind(amt, rate))
 		rb.disabled = amt < 1.0
+		if half:
+			right.add_child(UiKit.label("Dank der Prüfhalle zum halben Preis.", 15, UiKit.GREEN))
 	var dark := DayCycle.is_dark()
 	var hurry := Game.quests.running.any(func(q: Quest) -> bool: return q.time_left > 0.0)
 	right.add_child(UiKit.label("Rasten", 22))
@@ -145,6 +154,19 @@ func _school() -> void:
 	UiKit.focus_first(_v)
 
 
+## Stand der Hauptgeschichte an diesem Ort
+func _works(left: VBoxContainer) -> void:
+	var qm := Game.quests
+	var p := qm.campaign.at_place(int(place.id))
+	if p.is_empty() or qm.intro() < 3:
+		return
+	var c := qm.campaign
+	if c.done(p):
+		left.add_child(UiKit.label("%s steht. %s." % [Campaign.KINDS[p.kind].name, Campaign.KINDS[p.kind].perk], 16, UiKit.GREEN))
+	elif p in c.open() and not (c.wait(p) <= 0 and qm.main_offers().any(func(q: Quest) -> bool: return QuestManager.site_of(q) == p.id)):
+		left.add_child(UiKit.label("Baustelle %s: Schritt %d von %d. %s" % [Campaign.KINDS[p.kind].name, c.stage(p), p.steps, c.state(p) if c.wait(p) > 0 else "Du bist gerade dafür unterwegs."], 16))
+
+
 ## Stand des Dorfprojekts
 func _well(left: VBoxContainer) -> void:
 	var pr := Game.quests.project()
@@ -186,7 +208,7 @@ func _aboard() -> String:
 		if not full.has(k[0]):
 			free.append(k[1])
 	var on := Game.quests.running.map(func(q: Quest) -> String: return q.title)
-	return "Unterwegs: %s.\n%s" % [", ".join(on), "Noch frei: %s. Zusammen bringt jeder Auftrag 15 %% mehr." % ", ".join(free) if not free.is_empty() and Game.quests.running.size() < QuestManager.MAX_RUN else "Mehr passt nicht hinein."]
+	return "Unterwegs: %s.\n%s" % [", ".join(on), "Noch frei: %s. Zusammen bringt jeder Auftrag %d %% mehr." % [", ".join(free), roundi(Game.quests.combo() * 100.0) - 100] if not free.is_empty() and Game.quests.running.size() < QuestManager.MAX_RUN else "Mehr passt nicht hinein."]
 
 
 ## Das geeignete Fahrzeug, sobald man die Wahl kennt

@@ -273,7 +273,7 @@ func become(k: String) -> void:
 		var f := -global_basis.z
 		var p := global_position
 		if world != null:
-			p.y = world.height_at(p.x, p.z)
+			p.y = _floor(p)
 		reset_to(p, atan2(-f.x, -f.z))
 
 
@@ -422,7 +422,7 @@ func _physics_process(dt: float) -> void:
 			avg_slip = maxf(avg_slip, w.slip)
 		w.angle = fmod(w.angle + w.omega * dt, TAU)
 	apply_central_force(-linear_velocity * linear_velocity.length() * float(spec.drag))
-	wade = world.water_depth(global_position.x, global_position.z) if world != null else 0.0
+	wade = world.water_depth(global_position.x, global_position.z) if world != null and not on_deck(global_position) else 0.0
 	if wade > 0.05:
 		# Wasserwiderstand wächst mit Tiefe und Tempo
 		var fl := Vector3(linear_velocity.x, 0, linear_velocity.z)
@@ -554,9 +554,21 @@ func _drive_logic(dt: float) -> void:
 			w.steer = steer * (1.0 + 0.16 * w.side * steer / top)
 
 
+## Oben auf einer Brücke? Wer darunter durch den Fluss fährt, zählt nicht dazu.
+func on_deck(p: Vector3) -> bool:
+	return world != null and not world.decks.is_empty() and p.y > world.deck_at(p.x, p.z) - 0.6 and world.deck_at(p.x, p.z) > -INF
+
+
+## Standhöhe: Fahrbahn der Brücke oder Boden
+func _floor(p: Vector3) -> float:
+	return world.deck_at(p.x, p.z) if on_deck(p) else world.height_at(p.x, p.z)
+
+
 func _surface(p: Vector3) -> int:
 	if surface_override >= 0:
 		return surface_override
+	if on_deck(p):
+		return WorldGen.Surf.TRACK
 	return world.surface_at(p.x, p.z) if world != null else WorldGen.Surf.ROAD
 
 
@@ -798,7 +810,7 @@ func set_upright() -> void:
 	var f := -global_basis.z
 	var p := global_position
 	if world != null:
-		p.y = world.height_at(p.x, p.z)
+		p.y = _floor(p)
 	reset_to(p + Vector3(0, 0.2, 0), atan2(-f.x, -f.z))
 
 

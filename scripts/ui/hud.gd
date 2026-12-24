@@ -13,6 +13,7 @@ var zones: Array[Array] = []            ## antippbare Flächen: [Rect2, Aktion]
 var _toasts: Array[Dictionary] = []
 var _font: Font
 var _banner := {}
+var _next: Array = []           ## Einblendungen, die noch folgen
 var _dash: Dashboard
 var _fuel_warned := false
 var _step := ""                 ## Auftrag und Schritt, zuletzt groß gezeigt
@@ -35,7 +36,11 @@ func _ready() -> void:
 
 
 ## stars: [[geschafft, Text], ...] mit einem Stern vor jeder Zeile
-func banner(title: String, lines: Array[String], stars: Array = []) -> void:
+## queue: wartet, bis die vorige Einblendung vorbei ist
+func banner(title: String, lines: Array[String], stars: Array = [], queue := false) -> void:
+	if queue and not _banner.is_empty():
+		_next.append([title, lines, stars])
+		return
 	_banner = {"title": title, "lines": lines, "stars": stars, "l": 6.5 if stars.is_empty() else 9.0}
 
 
@@ -53,6 +58,9 @@ func _process(dt: float) -> void:
 		_banner.l = float(_banner.l) - dt
 		if float(_banner.l) <= 0.0:
 			_banner = {}
+			if not _next.is_empty():
+				var b: Array = _next.pop_front()
+				banner(b[0], b[1], b[2])
 	# Im Cockpit zeigen die echten Instrumente alles, auf dem Handy eine schmale Leiste
 	_dash.visible = Game.playing and not Game.touch and (cam == null or not is_instance_valid(cam) or cam.mode != 2)
 	_step_t -= dt
@@ -277,7 +285,7 @@ func _quest() -> void:
 	_txt(o + Vector2(14, 62 + th + extra), "%s     Schritt %d von %d" % ["Antippen: Tagebuch" if Game.touch else Game.glyph("journal") + " Tagebuch", q.idx + 1, q.steps.size()], 14, Color(1, 1, 1, 0.6))
 	zones.append([Rect2(at, Vector2(w, 72 + th + extra) * k), "journal"])
 	_others(at, w, 72.0 + th + extra, k)
-	_txt(o + Vector2(14, 26), q.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, w - 28)
+	_txt(o + Vector2(14, 26), q.title, UiKit.fit(q.title, 18, w - 28), UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, w - 28)
 	draw_multiline_string(_font, o + Vector2(14, 50), st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17)
 	var y := 48.0 + th
 	if q.time_left >= 0.0:
@@ -429,12 +437,12 @@ func _prompts() -> void:
 		# Ohne laufenden Auftrag ist links Platz, rechts liegen beim Tippen die Knöpfe
 		var at := _corner() if Game.touch else Vector2(size.x - 440, 20)
 		var o := Vector2.ZERO
-		var th := _font.get_multiline_string_size(quests.radio.text, HORIZONTAL_ALIGNMENT_LEFT, 392, 17).y
+		var th := _font.get_multiline_string_size(quests.radio.get_meta("say", quests.radio.text), HORIZONTAL_ALIGNMENT_LEFT, 392, 17).y
 		var k := _room(at, 420.0, 128.0 + th)
 		_zoom(at, k)
 		_box(Rect2(o, Vector2(420, (128.0 if Game.touch else 96.0) + th)), Color(0.25, 0.12, 0.05, 0.85))
-		_txt(o + Vector2(14, 28), "Funkspruch: " + quests.radio.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 392)
-		draw_multiline_string(_font, o + Vector2(14, 54), quests.radio.text, HORIZONTAL_ALIGNMENT_LEFT, 392, 17)
+		_txt(o + Vector2(14, 28), "Funkspruch: " + quests.radio.title, UiKit.fit("Funkspruch: " + quests.radio.title, 18, 392), UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 392)
+		draw_multiline_string(_font, o + Vector2(14, 54), quests.radio.get_meta("say", quests.radio.text), HORIZONTAL_ALIGNMENT_LEFT, 392, 17)
 		if Game.touch:
 			for b: Array in [[14.0, "Annehmen", "interact", UiKit.ACCENT], [160.0, "Ablehnen", "decline", Color(1, 1, 1, 0.16)]]:
 				var r := Rect2(o + Vector2(b[0], 66 + th), Vector2(134, 48))

@@ -75,6 +75,12 @@ func _fill(list: VBoxContainer) -> void:
 				_row(list, _from_quest(q, "active"))
 	else:
 		list.add_child(UiKit.label("Gerade keiner. Such dir unten einen aus.", 16, Color(UiKit.INK, 0.65)))
+	if qm.intro() >= 3:
+		var c := qm.campaign
+		list.add_child(UiKit.label("Aufbau" if c.finished() else "Aufbau, Kapitel %d: %s" % [c.chapter(), Campaign.TITLES[c.chapter()]], 19))
+		_build_row(list)
+		for q in qm.main_offers():
+			_row(list, _from_quest(q, "open"))
 	list.add_child(UiKit.label("Offen an bekannten Orten", 19))
 	var here := Game.truck.global_position
 	var ids := Game.visited.duplicate()
@@ -82,6 +88,8 @@ func _fill(list: VBoxContainer) -> void:
 	var n := 0
 	for id: int in ids:
 		for q in qm.offers_for(Game.world.places[id]):
+			if q.kind == "main":
+				continue             # steht schon unter Aufbau
 			_row(list, _from_quest(q, "open"))
 			n += 1
 	if n == 0:
@@ -118,6 +126,59 @@ func _row(list: VBoxContainer, e: Dictionary) -> void:
 		b.draw_string(f, Vector2(48, 43.0 * Game.text_scale), sub, HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, UiKit.fit(sub, UiKit.fs(14), b.size.x - 58), st[1]))
 	list.add_child(b)
 	rows.append(b)
+
+
+## Übersicht der Hauptgeschichte
+func _build_row(list: VBoxContainer) -> void:
+	var c := Game.quests.campaign
+	var b := UiKit.button("", func() -> void: _show_build())
+	b.custom_minimum_size = Vector2(LEFT - 14.0, 54.0 * Game.text_scale)
+	b.focus_entered.connect(_show_build)
+	b.set_meta("entry", {"state": "active", "title": "Aufbau"})
+	b.draw.connect(func() -> void:
+		var f := ThemeDB.fallback_font
+		mark(b, Vector2(26, 27.0 * Game.text_scale), 10.0, "done" if c.finished() else "active")
+		b.draw_string(f, Vector2(48, 23.0 * Game.text_scale), "Alle Baustellen", HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 58, UiKit.fs(17), UiKit.INK)
+		var part := 0.0
+		for p in c.projects:
+			part += float(c.stage(p)) / float(p.steps)
+		var r := Rect2(48, 33.0 * Game.text_scale, b.size.x - 200, 9.0 * Game.text_scale)
+		b.draw_rect(r, Color(UiKit.INK, 0.18))
+		b.draw_rect(Rect2(r.position, Vector2(r.size.x * part / maxf(c.projects.size(), 1.0), r.size.y)), STATES.done[1])
+		b.draw_string(f, Vector2(b.size.x - 142, 43.0 * Game.text_scale), "%d von %d fertig" % [c.built().size(), c.projects.size()], HORIZONTAL_ALIGNMENT_LEFT, 132, UiKit.fit("%d von %d fertig" % [c.built().size(), c.projects.size()], UiKit.fs(14), 132), STATES.done[1]))
+	list.add_child(b)
+	rows.append(b)
+
+
+func _show_build() -> void:
+	for c in _page.get_children():
+		_page.remove_child(c)
+		c.queue_free()
+	take = null
+	_scroll.scroll_vertical = 0
+	var c := Game.quests.campaign
+	var n := c.chapter()
+	_page.add_child(UiKit.label("Alles gebaut" if c.finished() else "Kapitel %d: %s" % [n, Campaign.TITLES[n]], 26, UiKit.ACCENT))
+	_page.add_child(UiKit.label("Die ganze Gegend dankt dir." if c.finished() else Campaign.INTRO[n], 18))
+	var on := c.open()
+	for i in range(1, n + 1):
+		if i < n and c.projects.all(func(p: Dictionary) -> bool: return int(p.chapter) != i):
+			continue
+		if n > 1:
+			_page.add_child(UiKit.label("Kapitel %d: %s" % [i, Campaign.TITLES[i]], 20))
+		for p in c.projects:
+			if int(p.chapter) != i:
+				continue
+			var d := c.done(p)
+			_task("%s%s" % [p.name, "" if d else "  (%d von %d)" % [c.stage(p), p.steps]], "done" if d else "active" if p in on else "open")
+			var running := Game.quests.running.any(func(q: Quest) -> bool: return QuestManager.site_of(q) == p.id)
+			var l := UiKit.label("Du bist gerade dafür unterwegs." if running else c.state(p) if d or p in on else "Kommt dran, sobald eine andere Baustelle fertig ist.", 15, Color(UiKit.INK, 0.72))
+			var m := MarginContainer.new()
+			m.add_theme_constant_override("margin_left", 34)
+			m.add_child(l)
+			_page.add_child(m)
+	if not c.finished():
+		_page.add_child(UiKit.label("Nach jedem Bauschritt haben die Leute erst einmal zu tun. Jeder andere Auftrag bringt alle Baustellen voran, nur die Fahrschule zählt nicht.", 16, Color(UiKit.INK, 0.72)))
 
 
 ## Statuszeichen: Pfeil, Kreis, Haken oder Kreuz
@@ -179,7 +240,7 @@ func _live(q: Quest, running: bool) -> void:
 	_page.add_child(UiKit.label("Lohn: bis %d Münzen, Ansehen +%d" % [q.reward if running else Game.quests.pay_of(q), q.rep], 18))
 	if running:
 		if q.combo:
-			_page.add_child(UiKit.label("Kombiniert gefahren: 15 % Zuschlag", 18, STATES.done[1]))
+			_page.add_child(UiKit.label("Kombiniert gefahren: %d %% Zuschlag" % (roundi(Game.quests.combo() * 100.0) - 100), 18, STATES.done[1]))
 		if q != Game.quests.active:
 			take = UiKit.button("Dieses Ziel zuerst anfahren", func() -> void:
 				Game.quests.pin(q)
@@ -196,7 +257,7 @@ func _live(q: Quest, running: bool) -> void:
 		_page.add_child(UiKit.label(Game.quests.why_not(q) + ".", 18, STATES.aborted[1]))
 		text = "Stattdessen annehmen und abbrechen: %s (Ansehen -%d)" % [", ".join(out.map(func(o: Quest) -> String: return o.title)), out.size() * 2]
 	elif not Game.quests.running.is_empty():
-		text = "Dazu annehmen (alle zusammen: 15 % mehr Lohn)"
+		text = "Dazu annehmen (alle zusammen: %d %% mehr Lohn)" % (roundi(Game.quests.combo() * 100.0) - 100)
 	take = UiKit.button(text, _take.bind(q))
 	take.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_page.add_child(take)

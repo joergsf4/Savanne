@@ -19,7 +19,7 @@ const FACE := 25.0                            ## so weit lebt das Gesicht
 const FINE := 45.0                            ## so weit federn die Hände nach
 ## Stiele: Abstand der rechten Hand zum Nullpunkt, Nullpunkt bis Spitze
 const SHAFT := {"stick": [0.0, 0.88], "hoe": [0.28, 0.75], "broom": [0.22, 0.80], "pestle": [0.30, 0.70]}
-const TWO := ["camera", "phone", "binocular", "hay", "cloth", "medbox"]
+const TWO := ["plan", "camera", "phone", "binocular", "hay", "cloth", "medbox"]
 ## Mimik: Brauen hoch, Brauen schief, Mund (0 zu, 1 redet, 2 lacht, 3 singt, 4 erschrocken)
 const MOOD := {"cheer": [.007, 0.0, 2], "dance": [.005, .05, 3], "clap": [.004, 0.0, 3], "wave": [.007, 0.0, 2], "laugh": [.005, 0.0, 2],
 	"tell": [.005, .08, 1], "talk": [.002, .05, 0], "selfie": [.006, 0.0, 0], "skip": [.005, 0.0, 2], "surrender": [.008, 0.0, 4], "kneel_up": [.007, .06, 0],
@@ -179,6 +179,11 @@ func setup(sd: int, role := "") -> void:
 	_load.position = Vector3(0, 0.275, 0)
 	_load.visibility_range_end = _near
 	_hand.visibility_range_end = _near
+	if sp.role in ["engineer", "builder"]:
+		_hat = MeshInstance3D.new()
+		_hat.mesh = Folk.prop("hardhat")
+		_hat.visibility_range_end = 180.0
+		_head.add_child(_hat)
 	scale = Vector3.ONE * float(sp.scale)
 	# Eigenart: jeder geht und steht ein wenig anders
 	_rs = absi(hash([sd, role, "gang"])) % 2147483646 + 1
@@ -1081,6 +1086,14 @@ func _act_read(q: PackedFloat32Array) -> void:
 	q[HX] = -0.32
 
 
+## Im Stehen auf den Bauplan sehen
+func _act_plan(q: PackedFloat32Array) -> void:
+	_stand(q)
+	_reach(q, 0, Vector3(-0.17, 0.26, -0.30), 0.4)
+	_reach(q, 1, Vector3(0.17, 0.26, -0.30), 0.4)
+	q[HX] = -0.34
+
+
 # --- Am Feuer --------------------------------------------------------------------------
 
 func _act_sit(q: PackedFloat32Array) -> void:
@@ -1406,6 +1419,7 @@ func _act_helmet(q: PackedFloat32Array) -> void:
 
 
 var _helmet: MeshInstance3D
+var _hat: MeshInstance3D       ## Bauhelm, gehört fest zur Rolle
 
 
 ## k < 0: kein Helm

@@ -124,7 +124,7 @@ static func port_of(seat: int) -> int:
 ## Standplatz vor dem Einstieg, in der Welt
 func stand(seat: int) -> Vector3:
 	var p := Game.truck.global_transform * (_port(port_of(seat)).stand as Vector3)
-	return Game.world.ground(p.x, p.z)
+	return Game.world.floor_at(p.x, p.z)
 
 
 static func _port(i: int) -> Dictionary:
@@ -226,7 +226,7 @@ func _walk(j: Dictionary, used: Dictionary, want: Dictionary) -> void:
 	var s: Vector3 = po.stand
 	# Wer noch nicht dran ist, wartet mit etwas Abstand
 	var q := t.global_transform * (s + Vector3(0.45 * signf(s.x), 0, 0.75) * ahead)
-	var goal := Game.world.ground(q.x, q.z)
+	var goal := Game.world.floor_at(q.x, q.z)
 	var d := WorldGen.flat_dist(p.global_position, goal)
 	p.avoid = [hull()]
 	if ahead == 0 and d < 2.5 and po.door >= 0:
@@ -293,7 +293,7 @@ func _end(j: Dictionary) -> void:
 		var q := Game.truck.global_transform * (s + (Vector3(signf(s.x) * away, 0, n) if s.x * s.x > 0.1 else Vector3(n, 0, away)))
 		p.avoid = [hull()]
 		p.watch = Game.truck.global_position
-		p.walk_to(Game.world.ground(q.x, q.z))
+		p.walk_to(Game.world.floor_at(q.x, q.z))
 		p.set_process(true)
 	if (j.done as Callable).is_valid():
 		(j.done as Callable).call()
@@ -333,7 +333,7 @@ func _goodbyes(dt: float) -> void:
 			var a := p.global_position - Game.truck.global_position
 			a.y = 0.0
 			var q := p.global_position + a.normalized().rotated(Vector3.UP, randf_range(-0.6, 0.6)) * 9.0
-			p.walk_to(Game.world.ground(q.x, q.z))
+			p.walk_to(Game.world.floor_at(q.x, q.z))
 			p.add_to_group("leftover")
 
 

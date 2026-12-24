@@ -8,9 +8,11 @@ signal started(q: Quest)
 signal radio_call(q: Quest)
 signal stepped
 signal well_done(village: String)
+signal built(p: Dictionary)            ## ein Bau der Hauptgeschichte ist fertig
+signal chapter(n: int)                 ## ein neues Kapitel beginnt
+signal finale(village: String)
 
 const MAX_RUN := 3
-const COMBO := 1.15        ## Zuschlag, wenn zwei Aufträge zusammen unterwegs waren
 const SLOT_FULL := {"seat": "Im Auto sitzen schon Fahrgäste", "bed": "Die Ladefläche ist schon voll", "hitch": "Es hängt schon ein Anhänger dran", "work": "Erst den anderen Einsatz beenden"}
 const FIERCE := ["lion"]     ## hier steigt niemand aus
 const WEAR := 0.014         ## Schaden je Sekunde und m/s² über der Schwelle
@@ -46,6 +48,8 @@ var _move := {}                ## wer gerade für einen Auftrag ein- oder ausste
 var _tour := {}                ## Gäste, die zum Fotografieren draußen sind
 var _still := 0.0              ## so lange steht der Wagen schon beim Fotostopp
 var settlements: Array[Settlement] = []
+var bridges: Array[BridgeWork] = []
+var campaign: Campaign         ## Hauptgeschichte: was wo gebaut wird
 var _crates := 0
 var _lost := 0.0               ## Sekunden ohne Anschluss an den Fluchtwagen
 var _speaker: Quest            ## wessen Hinweis gerade gilt; nur er hört auf die Taste
@@ -59,6 +63,112 @@ func setup(w: WorldGen, yards: Dictionary) -> void:
 	add_child(board)
 	world = w
 	factory = QuestFactory.new(w, yards)
+	campaign = Campaign.new(w)
+	campaign.data = salts.get_or_add("build", {})
+
+
+# --- Hauptgeschichte ------------------------------------------------------------
+
+## Bauschritte, die gerade dran sind, höchstens drei
+func main_offers() -> Array[Quest]:
+	var out: Array[Quest] = []
+	if intro() < 3:
+		return out
+	if campaign.finished():
+		var v := world.place_of_kind("village")
+		if not campaign.data.get("end", false) and not running.any(func(q: Quest) -> bool: return q.kind == "main"):
+			out.append(factory.feast(v))
+		return out
+	for p in campaign.ready():
+		if running.any(func(q: Quest) -> bool: return site_of(q) == p.id):
+			continue
+		var at := site_pos(p)
+		if at != Vector3.INF:
+			out.append(factory.build_step(p, campaign.stage(p), at))
+	return out
+
+
+## Projekt, an dem ein laufender Auftrag baut, "" wenn keines
+static func site_of(q: Quest) -> String:
+	for s: Dictionary in q.steps:
+		if s.has("site"):
+			return s.site
+	return ""
+
+
+func work_of(p: Dictionary) -> Node3D:
+	if p.has("bridge"):
+		return bridges[p.bridge] if int(p.bridge) < bridges.size() else null
+	for s in settlements:
+		if int(s.info.id) == int(p.place):
+			return s.site
+	return null
+
+
+## Haltepunkt an der Baustelle
+func site_pos(p: Dictionary) -> Vector3:
+	var n := work_of(p)
+	if n is BridgeWork:
+		return (n as BridgeWork).drop()
+	return (n as BuildingSite).drop() if n != null else Vector3.INF
+
+
+## Alle Baustellen so zeigen, wie sie stehen
+func show_sites() -> void:
+	campaign.data = salts.get_or_add("build", {})
+	var on := campaign.open() if intro() >= 3 else ([] as Array[Dictionary])
+	for p in campaign.projects:
+		var n := work_of(p)
+		if n is BridgeWork:
+			(n as BridgeWork).build(campaign.stage(p))
+			(n as BridgeWork).refresh()
+		elif n != null:
+			(n as BuildingSite).build(campaign.stage(p) if campaign.stage(p) > 0 or p in on else -1)
+			(n as BuildingSite).refresh()
+
+
+## Ein Bauschritt ist geschafft. Wer mitgefahren ist, bleibt auf der Baustelle.
+func _site_done(q: Quest, id: String, st: int) -> void:
+	var p := campaign.find(id)
+	if p.is_empty():
+		return
+	campaign.advance(id, st)
+	var who: Array = q.get_meta("arrived", [])
+	q.remove_meta("arrived")
+	work_of(p).call("build", campaign.stage(p), who)
+	if campaign.done(p):
+		q.set_meta("built", p)
+		if p.has("place"):
+			for s in settlements:
+				if int(s.info.id) == int(p.place):
+					s.life.celebrate(90.0)
+		built.emit(p)
+	show_sites()
+
+
+## Kapitel ansagen, sobald ein neues begonnen hat
+func _chapter_step() -> void:
+	var c := campaign.chapter()
+	if intro() >= 3 and campaign.data.get("call", false) and int(campaign.data.get("chap", 0)) < c and not campaign.finished():
+		campaign.data["chap"] = c
+		chapter.emit(c)
+
+
+## Das Fest: Es wird Abend, das Dorf feiert, und alle Helfer sind da
+func _feast(id: int) -> void:
+	campaign.data["end"] = true
+	for s in settlements:
+		if int(s.info.id) == id:
+			s.life.celebrate(300.0)
+	if Game.clock < 17.8 or Game.clock > 21.0:
+		if Game.clock > 21.0:
+			Game.day += 1
+		Game.clock = 18.2
+	finale.emit(str(world.places[id].name))
+
+
+func combo() -> float:
+	return 1.25 if campaign.perk("hall") else 1.15
 
 
 ## Aushang am Brett. Er wechselt täglich und sobald die Aufträge von dort erledigt sind.
@@ -71,6 +181,7 @@ func offers_for(place: Dictionary) -> Array[Quest]:
 	var gone := _taken(place.id, salt)
 	factory.tier = Stars.tier()
 	var key := [Game.day, salt, n, factory.tier, pr, night, on, gone.duplicate(), Game.truck.kind if Game.truck != null else ""]
+	key.append(salts.get("build", {}).hash())
 	var c: Array = _cache.get(place.id, [])
 	if not c.is_empty() and c[0] == key:
 		return c[1]
@@ -96,6 +207,12 @@ func offers_for(place: Dictionary) -> Array[Quest]:
 		if out.size() < room and not q.title in gone:
 			q.extra = "board"
 			out.append(q)
+	# Obenan die Hauptgeschichte, soweit sie hier beginnt oder hier gebaut wird
+	var top := main_offers().filter(func(q: Quest) -> bool:
+		var p := campaign.find(site_of(q))
+		return q.place == place.id or int(p.get("place", -1)) == place.id)
+	for i in range(top.size() - 1, -1, -1):
+		out.push_front(top[i])
 	_cache[place.id] = [key, out]
 	return out
 
@@ -136,6 +253,8 @@ func _mate(out: Array[Quest], place: Dictionary) -> void:
 ## Ort, an dem der Auftrag endet; {} wenn unterwegs
 func goal_of(q: Quest) -> Dictionary:
 	var s: Dictionary = q.steps[-1]
+	if campaign.find(site_of(q)).has("bridge"):
+		return {}
 	if not s.has("yard") and not (s.get("do", []) as Array).any(func(a: Array) -> bool: return a[0] == "unload") or not s.has("pos") or s.has("ent"):
 		return {}
 	return world.nearest_place(s.pos)
@@ -314,7 +433,7 @@ func pay_of(q: Quest) -> int:
 
 func pay_factor(q: Quest, car: String) -> float:
 	var rack := q.kind == "delivery" and Game.has_upgrade("rack") and bool(Garage.spec(car).roof)
-	return (Garage.BONUS if rack or Garage.fits_best(car, q) else 1.0) + (0.1 if has_well(q.place) else 0.0)
+	return (Garage.BONUS if rack or Garage.fits_best(car, q) else 1.0) + (0.1 if has_well(q.place) else 0.0) + campaign.bonus(q)
 
 
 ## Warum gerade nicht in dieses Fahrzeug gewechselt werden kann, "" wenn es geht
@@ -357,11 +476,23 @@ func start(q: Quest) -> void:
 			o.combo = true
 	radio = null
 	_lost = 0.0
+	if campaign.perk("radio"):
+		_narrow(q)
 	for e: Dictionary in q.entities:
 		_spawn(q, e)
 	Twists.plan(q)
 	started.emit(q)
 	Game.sfx("accept")
+
+
+## Das Funkhaus weiß mehr: Suchgebiete um ein Drittel kleiner, das Ziel liegt weiter darin
+func _narrow(q: Quest) -> void:
+	for s: Dictionary in q.steps:
+		if float(s.get("area", 0.0)) <= 0.0 or not s.has("pos"):
+			continue
+		var real: Vector3 = s.get("real", _herd(s.herd).center() if s.has("herd") else s.pos)
+		s["area"] = float(s.area) * 0.67
+		s["pos"] = real.lerp(s.pos, 0.67)
 
 
 func abandon(q: Quest = null) -> void:
@@ -412,6 +543,8 @@ func _clear(q: Quest = null) -> void:
 		salts[q.place] = int(salts.get(q.place, 0)) + 1
 	_apply_cargo()
 	_refocus()
+	if q.kind == "main":
+		show_sites()
 
 
 ## Objekte erst entfernen, wenn der Spieler weit genug weg ist.
@@ -472,7 +605,7 @@ static func riders(c: Dictionary) -> Array:
 	if int(c.get("seed", -1)) >= 0:
 		l.append([int(c.seed), str(c.get("role", ""))])
 	for g: int in c.get("guests", []):
-		l.append([g, "tourist"])
+		l.append([g, str(c.get("role", "tourist"))])
 	return l
 
 
@@ -610,7 +743,9 @@ func _get_out(q: Quest, k: String) -> void:
 		board.leave(p, x[2], _arrived(_move, func() -> void:
 			if x == l[0]:
 				p.figure.hold(pack)
-			if k == "out":
+			if k == "out" and q.step().has("site"):
+				q.set_meta("arrived", q.get_meta("arrived", []) + [p])     # bleibt auf der Baustelle
+			elif k == "out":
 				_goodbye(p)))
 	if k == "visit":
 		_kid()
@@ -779,6 +914,11 @@ func _await(q: Quest) -> void:
 			if a[0] == "load":
 				l = party(a[1])
 	var here: Array = q.get_meta("waiting", [])
+	if s.has("crew_of"):
+		# Wer auf der Baustelle steht, steigt dort selbst ein
+		if here.is_empty() and WorldGen.flat_dist(s.pos, Game.truck.global_position) < 70.0:
+			q.set_meta("waiting", (work_of(campaign.find(s.crew_of)).get("crew") as SiteCrew).lend("engineer"))
+		return
 	if l.is_empty():
 		if not here.is_empty():
 			for p: Variant in here:
@@ -933,14 +1073,14 @@ func _in_yard(s: Dictionary) -> bool:
 
 
 func _reach(s: Dictionary) -> float:
-	return maxf(float(s.r), 16.0) if _in_yard(s) else float(s.r)
+	return maxf(float(s.r), 16.0) if _in_yard(s) and not s.has("site") and not s.has("crew_of") else float(s.r)
 
 
 ## Laufende Aufträge, die an diesem Ort etwas verlangen
 func tasks_at(place: Dictionary) -> Array[Quest]:
 	return running.filter(func(q: Quest) -> bool:
 		var s := q.step()
-		return not s.is_empty() and _in_yard(s) and WorldGen.flat_dist(s.pos, place.pos) <= float(place.r))
+		return not s.is_empty() and _in_yard(s) and not s.has("site") and not s.has("crew_of") and WorldGen.flat_dist(s.pos, place.pos) <= float(place.r))
 
 
 ## Was als Nächstes an diesem Ort zu tun ist, "" wenn nichts
@@ -1094,15 +1234,33 @@ func _radio(dt: float) -> void:
 	_next_radio -= dt
 	if _next_radio <= 0.0:
 		_next_radio = randf_range(200.0, 340.0)
+		if intro() >= 3 and not campaign.data.get("call", false):
+			return _call_main()
 		for i in 6:
 			radio = factory.radio(Game.truck.global_position)
 			if radio != null and Garage.cant(Game.truck.kind, radio) == "":
+				radio.extra = "radio"
 				break
 			radio = null
 		if radio != null:
 			radio_t = 18.0
 			radio_call.emit(radio)
 			Game.sfx("radio")
+
+
+## Die Ingenieurin meldet sich: So beginnt die Hauptgeschichte
+func _call_main() -> void:
+	campaign.data["call"] = true
+	campaign.data["chap"] = 1
+	var l := main_offers()
+	if l.is_empty():
+		return
+	radio = l[0]
+	radio.set_meta("say", "Hier spricht die Ingenieurin. Wir wollen Schulen, Brücken und mehr bauen, und du kennst jeden Weg. Holst du mich %s ab?" % WorldGen.at(world.places[radio.place]))
+	radio_t = 40.0
+	radio_call.emit(radio)
+	chapter.emit(1)
+	Game.sfx("radio")
 
 
 ## Auf der Jagd zählt nur das Tempo: Anfahrt, Verfolgung und Anhalten ohne Abzug
@@ -1629,7 +1787,11 @@ func _advance(q: Quest = null) -> void:
 			"say":
 				Game.toast(a[1])
 			"timer":
-				q.time_left = a[1]
+				q.time_left = float(a[1]) * (1.25 if q.kind == "medicine" and campaign.perk("op") else 1.0)
+			"site":
+				_site_done(q, a[1], int(a[2]))
+			"feast":
+				_feast(int(a[1]))
 	if q.idx >= q.steps.size():
 		_finish(q)
 	else:
@@ -1674,7 +1836,7 @@ func _finish(q: Quest = null) -> void:
 	var n := won.filter(func(x: Array) -> bool: return x[0]).size()
 	q.set_meta("stars", won)
 	salts["stars"] = Stars.total() + n
-	var pay := int(q.reward * (0.4 + 0.6 * quality) * (0.6 if q.late else 1.0) * (COMBO if q.combo else 1.0) * (1.0 + Stars.EXTRA * maxi(n - 1, 0)))
+	var pay := int(q.reward * (0.4 + 0.6 * quality) * (0.6 if q.late else 1.0) * (combo() if q.combo else 1.0) * (1.0 + Stars.EXTRA * maxi(n - 1, 0)))
 	Game.money += pay
 	Game.rep += q.rep if quality > 0.5 and not q.late else maxi(q.rep / 2, 1)
 	Game.done_count += 1
@@ -1682,9 +1844,16 @@ func _finish(q: Quest = null) -> void:
 		salts["intro"] = intro_before + 1
 		if intro_before == 2:
 			Game.toast("Tipp: Die Werkstatt hat eine kleine Fahrschule fürs Gelände")
+			_next_radio = 9.0
+			show_sites()
+	if not q.kind in ["main", "school"]:
+		var go := campaign.count()
+		if not go.is_empty():
+			Game.toast("Weiter geht es auf der Baustelle: %s" % ", ".join(go.map(func(p: Dictionary) -> String: return p.name)))
 	_log(q, "late" if q.late else "done", pay, quality)
 	_clear(q)
 	finished.emit(q, pay, quality)
+	_chapter_step()
 	Game.sfx("success")
 	Game.save_game()
 
@@ -1878,6 +2047,7 @@ func restore(d: Dictionary) -> void:
 	salts = d.get("salts", {})
 	_cache.clear()
 	show_wells()
+	show_sites()
 	if not d.has("active"):
 		return
 	for x: Dictionary in [d.active] + (d.get("more", []) as Array):

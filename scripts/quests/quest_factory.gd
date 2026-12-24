@@ -3,7 +3,7 @@ extends RefCounted
 ## Baut konkrete Aufträge aus Karte und Zufall. Jede Funktion liefert null, wenn kein Ort passt.
 
 const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol", "search", "project", "safari", "offroad"]
-const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt", "safari": "Fotosafari", "offroad": "Gelände", "school": "Fahrschule"}
+const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt", "safari": "Fotosafari", "offroad": "Gelände", "school": "Fahrschule", "main": "Aufbau"}
 const NAMES: Array[String] = ["Amani", "Zuri", "Baraka", "Neema", "Juma", "Asha", "Kito", "Imani", "Tumaini", "Rehema", "Sefu", "Nia"]
 
 var w: WorldGen
@@ -393,7 +393,7 @@ func _delivery(a: Dictionary, v: int) -> Quest:
 		["Saatgut", "seed", 300.0, 3.2, 40, "Saatgut wird %s dringend gebraucht, bald kommt der Regen.", "ist"],
 		["Werkzeug", "crate", 360.0, 3.6, 40, "Ein Dach %s wird repariert, das Werkzeug fehlt noch.", "ist"],
 		["Eier", "crate", 90.0, 1.5, 75, "Frische Eier werden %s erwartet. Fahr langsam, sonst gibt es Rührei.", "sind"],
-		["Schulbücher", "crate", 200.0, 3.2, 45, "Die Schule %s wartet auf neue Bücher.", "sind"],
+		["Schulbücher", "crate", 200.0, 3.2, 45, "Die Kinder %s warten auf neue Bücher.", "sind"],
 	]
 	var g: Array = goods[_pick(goods.size(), v)]
 	var q := Quest.new()
@@ -763,7 +763,7 @@ func _trailer(a: Dictionary, v: int) -> Quest:
 	# Name, Ladung, Masse, Schwelle, Grundlohn, Text, lebendig
 	var goods: Array = [
 		["Heuballen", "hay", 380.0, 4.2, 85, "Das Gras in %s ist abgefressen. Das Vieh braucht Heu.", false],
-		["Bauholz", "planks", 620.0, 4.6, 95, "In %s wird die Schule erweitert, es fehlt nur noch das Holz.", false],
+		["Bauholz", "planks", 620.0, 4.6, 95, "In %s wird ein Haus erweitert, es fehlt nur noch das Holz.", false],
 		["Wassertank", "tank", 780.0, 3.8, 115, "Ein voller Wassertank für %s. Er schiebt beim Bremsen kräftig.", false],
 		["Ziegel", "bricks", 850.0, 4.0, 115, "%s baut eine Krankenstation. Diese Ziegel sind schwer.", false],
 		["Ziegen", "goats", 220.0, 3.3, 110, "Vier Ziegen ziehen nach %s um. Sie meckern bei jedem Schlagloch.", true],
@@ -964,4 +964,129 @@ func _patrol(a: Dictionary, v: int) -> Quest:
 			]
 			q.reward = _pay(_km(a.pos, st.pos) + _km(st.pos, b) * 2.0, 135)
 			q.thanks = "Hier kommt so schnell kein Jäger mehr durch."
+	return q
+
+
+# --- Hauptgeschichte ------------------------------------------------------------
+
+## Nächster Bauschritt eines Projekts, siehe Campaign. site = Haltepunkt an der Baustelle
+func build_step(p: Dictionary, st: int, site: Vector3) -> Quest:
+	rng.seed = hash([w.seed_value, "aufbau", p.id, st])
+	var k: Dictionary = Campaign.KINDS[p.kind]
+	var bridge: bool = p.kind == "bridge"
+	var target: Dictionary = w.places[p.place] if not bridge else w.nearest_place(site)
+	var goal: String = "zur Baustelle: %s" % p.name
+	var plan: Array = ["engineer", "survey", "camp", "crew", "digger", "steel", "deck"] if bridge else ["engineer", "camp", "crew", "what"]
+	var q := Quest.new()
+	q.kind = "main"
+	q.extra = "main"
+	q.rep = 10
+	q.title = "%s: %s" % [p.name, Campaign.STEPS["bridge" if bridge else "site"][st] if plan[st] != "what" else "%s bringen" % k.what[0]]
+	var km := 0.0
+	var from: Dictionary = {}
+	var up := {}
+	var down := {"t": "act", "pos": site, "r": 9.0, "site": p.id, "do": [["unload"], ["site", p.id, st + 1]]}
+	match plan[st]:
+		"engineer":
+			from = _source(["garage", "clinic"], target, site)
+			q.text = "Bevor gebaut wird, sieht sich die Ingenieurin %s an und steckt alles ab." % ("das Ufer" if bridge else "den Platz")
+			up = _load(from, "Ingenieurin einsteigen lassen", "Ingenieurin %s abholen" % WorldGen.at(from), {"name": "Ingenieurin", "model": "", "mass": 75.0, "limit": 2.6, "q": 1.0, "people": true, "seed": 0, "role": "engineer"})
+			down.merge({"prompt": "Ingenieurin aussteigen lassen", "text": "Ingenieurin %s bringen" % goal})
+			q.thanks = "Der Grund ist fest, hier können wir bauen. Als Nächstes brauchen wir %s." % ("die genauen Maße" if bridge else "ein Baulager")
+		"survey":
+			from = target
+			q.text = "Für die Pläne müssen beide Ufer vermessen werden. Hinüber geht es noch einmal über die Furt."
+			var b: Dictionary = w.bridges[p.bridge]
+			up = {"t": "act", "pos": site, "r": 9.0, "prompt": "Ingenieurin einsteigen lassen", "text": "Ingenieurin an der Baustelle abholen", "crew_of": p.id,
+				"do": [["load", {"name": "Ingenieurin", "model": "", "mass": 75.0, "limit": 2.6, "q": 1.0, "people": true, "seed": 0, "role": "engineer"}]]}
+			down.merge({"prompt": "Ingenieurin aussteigen lassen", "text": "Ingenieurin zur Baustelle zurückbringen"})
+			q.steps = [up, {"t": "tour", "pts": [b.sides[0].pos, b.sides[1].pos], "done": [], "r": 9.0, "dur": 3.0, "prompt": "Ufer vermessen", "text": "Beide Ufer vermessen, Reihenfolge frei"}, down]
+			km = 2.6
+			q.thanks = "Die Maße stimmen auf den Zentimeter. Jetzt kann das Lager kommen."
+		"camp":
+			from = _source(["garage", "fuel"], target, site)
+			q.text = "Zelte, Werkzeug und Vorräte stehen %s bereit. Ohne Lager keine Baustelle." % WorldGen.at(from)
+			up = _tow(from, "Baulager", "dem Baulager", "camp", 520.0, 4.2)
+			q.thanks = "Die Zelte stehen, der Kessel hängt über dem Feuer. Fehlen nur noch die Leute."
+		"crew":
+			from = _source(["village"], target, site)
+			q.text = "Drei Bauarbeiter aus %s wollen mit anpacken. Hol sie ab, sie bleiben bis zum Ende." % from.name
+			up = _load(from, "Bauarbeiter einsteigen lassen", "Bauarbeiter %s abholen" % WorldGen.at(from), {"name": "Bauarbeiter", "model": "", "mass": 240.0, "limit": 2.8, "q": 1.0, "people": true, "guests": [0, 1, 2], "role": "builder"})
+			down.merge({"prompt": "Bauarbeiter aussteigen lassen", "text": "Bauarbeiter %s bringen" % goal})
+			q.thanks = "Kaum da, schon wird gehämmert. Bald ist etwas zu sehen."
+		"digger":
+			from = _source(["garage", "fuel"], target, site)
+			q.text = "Für die Pfeiler muss tief gegraben werden. Der Minibagger ist schwer, früh bremsen!"
+			up = _tow(from, "Minibagger", "dem Minibagger", "digger", 950.0, 4.0)
+			q.thanks = "Die Pfeiler stehen fest im Flussbett. Jetzt kommt Stahl darauf."
+		"steel":
+			from = _source(["fuel", "garage"], target, site)
+			q.text = "Lange Stahlträger tragen später die Fahrbahn. Sie ragen hinten heraus, also weit ausholen."
+			up = _tow(from, "Stahlträger", "den Stahlträgern", "steel", 900.0, 4.0)
+			q.thanks = "Die Träger liegen auf. Man kann schon hinübersehen, nur noch nicht hinüberfahren."
+		"deck":
+			from = _source(["ranger", "garage"], target, site)
+			q.text = "Die letzte Fuhre: Bohlen für die Fahrbahn. Danach fährst du als Erster hinüber."
+			up = _tow(from, "Bohlen", "den Bohlen", "planks", 700.0, 4.4)
+			q.thanks = k.thanks
+			q.rep = 20
+		_:
+			var g: Array = k.what
+			from = _source([g[4], "garage", "fuel"], target, site)
+			q.text = "Die letzte Fuhre für %s: %s. Danach wird eingeweiht." % [str(k.who).replace("der ", "den "), g[0]]
+			up = _tow(from, g[0], {"Ziegel": "den Ziegeln", "Solarmodule": "den Solarmodulen", "Mastteile": "den Mastteilen", "Hebebühne": "der Hebebühne"}.get(g[0], "dem " + str(g[0])), g[1], g[2], g[3])
+			q.thanks = k.thanks
+			q.rep = 20
+	if up.has("hitch"):
+		var n: String = up.do[0][1].name
+		down.merge({"prompt": "Anhänger abkuppeln", "text": "%s %s bringen" % [n, goal], "dur": 1.5})
+	if q.steps.is_empty():
+		q.steps = [up, down]
+		km = _km(from.pos, site)
+	if plan[st] == "deck":
+		q.steps.append({"t": "skill", "pos": (w.bridges[p.bridge].sides as Array)[1].pos, "r": 9.0, "text": "Als Erster über die neue Brücke fahren"})
+	q.place = int(from.id)
+	q.reward = _pay(km, 150 if st == plan.size() - 1 else 100)
+	Stars.grade(q)
+	return q
+
+
+## Woher etwas kommt: der nächste Ort der ersten passenden Art, nie der Bauort selbst
+func _source(kinds: Array, target: Dictionary, site: Vector3) -> Dictionary:
+	for k: String in kinds + ["village", "clinic"]:
+		var best := {}
+		for p in w.places:
+			if p.kind == k and p.id != target.id and (best.is_empty() or WorldGen.flat_dist(p.pos, site) < WorldGen.flat_dist(best.pos, site)):
+				best = p
+		if not best.is_empty():
+			return best
+	return w.places[0]
+
+
+func _tow(from: Dictionary, name: String, dative: String, load: String, kg: float, limit: float) -> Dictionary:
+	var s := _load(from, "Anhänger ankuppeln", "Anhänger mit %s %s ankuppeln" % [dative, WorldGen.in_yard(from)], {"name": name, "model": "", "trailer": load, "mass": kg, "limit": limit, "q": 1.0, "people": false})
+	s["dur"] = 1.5
+	s["hitch"] = true
+	return s
+
+
+## Zum Schluss feiern alle zusammen
+func feast(p: Dictionary) -> Quest:
+	var from := _source(["garage"], p, p.pos)
+	var q := Quest.new()
+	q.kind = "main"
+	q.extra = "main"
+	q.rep = 30
+	q.level = 1
+	q.place = int(from.id)
+	q.title = "Das große Fest in %s" % p.name
+	q.text = "Alles steht: Häuser, Brücken, Wege. Heute Abend feiern alle zusammen in %s. Bring die Ingenieurin mit, ohne sie fängt niemand an." % p.name
+	q.steps = [
+		_load(from, "Ingenieurin einsteigen lassen", "Ingenieurin %s abholen" % WorldGen.at(from), {"name": "Ingenieurin", "model": "", "mass": 75.0, "limit": 2.6, "q": 1.0, "people": true, "seed": 0, "role": "engineer"}),
+		_drop(p, "Zum Fest aussteigen", "Zum Fest nach %s fahren" % p.name),
+	]
+	(q.steps[1]["do"] as Array).append(["feast", int(p.id)])
+	q.reward = _pay(_km(from.pos, p.pos), 300)
+	q.thanks = "Auf dich! Ohne dich gäbe es das alles nicht."
+	Stars.grade(q)
 	return q

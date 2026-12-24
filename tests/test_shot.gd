@@ -532,6 +532,52 @@ func run() -> void:
 		main.open_place(w.places[0])
 		await grab("brett")
 		main._close_overlay()
+	if want("aufbau"):
+		# Hauptgeschichte: Brett, Tagebuch, Karte und Einblendungen
+		var qm := Game.quests
+		var c := qm.campaign
+		main.cam.make_current()
+		if Game.touch:
+			await get_tree().create_timer(8.0).timeout
+		await at(main._start_pose(w.places[0]).origin, main._start_pose(w.places[0]).basis.get_euler().y)
+		qm._next_radio = 1e9
+		qm.salts["intro"] = 3
+		c.data["call"] = true
+		c.data["chap"] = 2
+		for x: Array in [[0, 4], [1, 4], [2, 4], [3, 3], [4, 2]]:
+			c.advance(c.projects[x[0]].id, x[1])
+		c.data[c.projects[4].id] = [2, 1]
+		c.data[c.projects[3].id] = [3, 0]
+		qm.show_sites()
+		Game.visited.assign([0, 1, 2, 3])
+		main.open_place(w.places[0])
+		await grab("aufbau_ort")
+		main._close_overlay()
+		main.open_journal()
+		var jv := main._overlay as JournalView
+		for r in jv.rows:
+			if r.get_meta("entry").title == "Aufbau":
+				r.pressed.emit()
+		await grab("aufbau_buch")
+		main._close_overlay()
+		main.toggle_map()
+		await grab("aufbau_karte")
+		main.toggle_map()
+		c.data["chap"] = 1
+		hud_l._banner = {}
+		qm._chapter_step()
+		await grab("aufbau_kapitel")
+		hud_l._banner = {}
+		hud_l._next.clear()
+		main._on_finale("Korongo")
+		await grab("aufbau_ende")
+		hud_l._banner = {}
+		qm.salts["build"] = {}
+		qm.show_sites()
+		qm._call_main()
+		hud_l._banner = {}
+		await grab("aufbau_funk")
+		qm.radio = null
 	if want("hilfe"):
 		main.open_pause()
 		(main._overlay as GameMenu)._help()

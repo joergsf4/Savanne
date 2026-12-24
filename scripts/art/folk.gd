@@ -10,7 +10,7 @@ const FORE := 0.26
 const HAIR := Color(0.13, 0.10, 0.09)
 const TONES: Array[Color] = [Color(0.42, 0.275, 0.19), Color(0.35, 0.225, 0.155), Color(0.52, 0.355, 0.245), Color(0.46, 0.30, 0.205), Color(0.385, 0.25, 0.18)]
 ## Verschiedene Aussehen je Rolle; mehr kostet Ladezeit
-const LOOKS := {"woman": 8, "man": 7, "elder": 3, "girl": 5, "boy": 5, "tourist": 6, "guide": 1, "doctor": 3, "ranger": 4, "poacher": 5, "mechanic": 2}
+const LOOKS := {"woman": 8, "man": 7, "elder": 3, "girl": 5, "boy": 5, "tourist": 6, "guide": 1, "doctor": 3, "ranger": 4, "poacher": 5, "mechanic": 2, "engineer": 1, "builder": 3}
 const BRIGHT: Array[Color] = [Color(0.88, 0.32, 0.20), Color(0.95, 0.70, 0.20), Color(0.16, 0.50, 0.58), Color(0.62, 0.24, 0.46), Color(0.24, 0.56, 0.36), Color(0.24, 0.36, 0.68), Color(0.92, 0.50, 0.30), Color(0.80, 0.24, 0.34)]
 
 static var _cache := {}
@@ -30,7 +30,7 @@ static func spec(sd: int, role := "") -> Dictionary:
 static func _build(role: String, i: int) -> Dictionary:
 	var kid := role in ["girl", "boy"]
 	var tourist := role == "tourist"
-	var fem := role in ["woman", "girl"] or tourist and i % 2 == 0 or role == "doctor" and i == 0 or role == "ranger" and i == 1
+	var fem := role in ["woman", "girl"] or tourist and i % 2 == 0 or role == "doctor" and i == 0 or role == "ranger" and i == 1 or role == "engineer"
 	var old := role == "elder"
 	var skin := TONES[(i * 3 + role.length()) % TONES.size()]
 	if role == "poacher":
@@ -63,6 +63,14 @@ static func _build(role: String, i: int) -> Dictionary:
 			a = Color(0.22, 0.36, 0.52)
 			b = a.darkened(0.15)
 			pants = a
+		"engineer":
+			a = Color(0.90, 0.88, 0.82)
+			b = a.darkened(0.10)
+			pants = Color(0.28, 0.34, 0.44)
+		"builder":
+			a = [Color(0.36, 0.46, 0.56), Color(0.62, 0.36, 0.24), Color(0.44, 0.44, 0.40)][i]
+			b = a.darkened(0.15)
+			pants = Color(0.30, 0.29, 0.30)
 		"tourist":
 			a = [Color(0.93, 0.89, 0.76), Color(0.90, 0.42, 0.30), Color(0.50, 0.74, 0.86), Color(0.96, 0.82, 0.40), Color(0.62, 0.78, 0.50), Color(0.94, 0.94, 0.96)][i]
 			pants = [Color(0.72, 0.64, 0.46), Color(0.42, 0.50, 0.60), Color(0.80, 0.74, 0.60)][i % 3]
@@ -71,7 +79,7 @@ static func _build(role: String, i: int) -> Dictionary:
 		a = [Color(0.80, 0.16, 0.14), Color(0.30, 0.22, 0.58)][i / 3 % 2]
 		b = a.darkened(0.45)
 	# Hemd mit Kragen oder runder Ausschnitt
-	var collared := role in ["doctor", "ranger", "guide", "poacher", "mechanic"] or tourist and i in [0, 3, 5] or role == "man" and i % 3 == 1 or old and not shuka
+	var collared := role in ["doctor", "ranger", "guide", "poacher", "mechanic", "engineer", "builder"] or tourist and i in [0, 3, 5] or role == "man" and i % 3 == 1 or old and not shuka
 	var parts: Array = []
 	var mid := Vector3(0, HIP, 0)
 	var body := Fauna.abs_part(parts, "Body", "", mid, Vector3.ZERO)
@@ -192,6 +200,9 @@ static func _build(role: String, i: int) -> Dictionary:
 			opt["beard"] = ["tache", "", "", "goatee"][i]
 		"guide":
 			opt["lined"] = true
+		"builder":
+			opt["beard"] = ["", "tache", "goatee"][i]
+			opt["stubble"] = [.2, .0, .0][i]
 		"mechanic":
 			opt["beard"] = ["tache", ""][i]
 			opt["stubble"] = [.18, .0][i]
@@ -267,7 +278,7 @@ static func _build(role: String, i: int) -> Dictionary:
 			kind = "bare"
 		elif kid or shuka or role == "woman" or old:
 			kind = "sandal"
-		elif role in ["ranger", "guide", "poacher", "mechanic"] or tourist:
+		elif role in ["ranger", "guide", "poacher", "mechanic", "engineer", "builder"] or tourist:
 			kind = "boot"
 		_foot(Fauna.part(parts, "Foot%d" % s, "Shin%d" % s, Vector3(0, -SHIN, 0)), sx, kind, skin, shoe, tourist)
 	_wear(body, tr, role, i, a, b, pants, skin, fem, collared, shuka)
@@ -611,6 +622,16 @@ static func _wear(k: MeshKit, tr: Array, role: String, i: int, a: Color, b: Colo
 				k.box(Vector3(sx * .094, 1.392, .035), Vector3(.032, .010, .130), bp.darkened(.2), Vector3(-.15, 0, sx * -.35))
 				_strap(k, tr, [Vector3(sx * .008, 1.20, .005), Vector3(sx * .040, 1.30, .005), Vector3(sx * .060, 1.375, .005)], .013, Models.DARK)
 			_pocket(k, tr, -.052, 1.215, .040, .040, a.darkened(.10))
+		"engineer", "builder":
+			# Warnweste mit hellen Streifen
+			var vest := Color(0.98, 0.50, 0.10) if role == "engineer" else Color(0.90, 0.86, 0.16)
+			for q: Array in [[1.02, .012, vest], [1.12, .013, vest], [1.23, .013, vest]]:
+				turn(k, _around(tr, float(q[0]) - .056, .010) + _around(tr, float(q[0]) + .056, .011), 14, func(_r: int, _s: int) -> Color: return q[2])
+			for y: float in [1.03, 1.15]:
+				turn(k, _around(tr, y - .014, .016) + _around(tr, y + .014, .016), 14, func(_r: int, _s: int) -> Color: return Color(.93, .94, .90))
+			for sx: float in [-1.0, 1.0]:
+				_strap(k, tr, [Vector3(sx * .088, 1.27, .014), Vector3(sx * .088, 1.33, .014), Vector3(sx * .086, 1.375, .014)], .030, vest)
+				_strap(k, tr, [Vector3(sx * .088, 1.27, .014), Vector3(sx * .088, 1.33, .014), Vector3(sx * .086, 1.375, .014)], .030, vest, true)
 		"mechanic":
 			# Latzhose
 			_strap(k, tr, [Vector3(0, .975, .095), Vector3(0, 1.10, .092), Vector3(0, 1.20, .080)], .009, pants.darkened(.16))
@@ -688,6 +709,17 @@ static func prop(kind: String) -> Mesh:
 		"helmet":
 			k.jitter = 0.0
 			_helmet(k, VehicleModel.CREAM)
+		"hardhat":
+			var hy := Color(0.98, 0.80, 0.14)
+			k.jitter = 0.0
+			k.blob(Vector3(0, 0.165, 0.015), Vector3(0.142, 0.128, 0.160), hy, 14, 8, 0.0)
+			k.cyl(Vector3(0, 0.170, 0.012), Vector3(0, 0.182, 0.012), 0.162, 0.150, hy.darkened(.08), 14)
+			k.box(Vector3(0, 0.174, -0.158), Vector3(0.19, 0.014, 0.10), hy.darkened(.05), Vector3(-.12, 0, 0))
+			k.box(Vector3(0, 0.292, 0.015), Vector3(0.035, 0.018, 0.22), hy.lightened(.1))
+		"plan":
+			k.box(Vector3(0, .02, -.02), Vector3(.40, .012, .29), Color(0.34, 0.52, 0.74), Vector3(.5, 0, 0))
+			for i in 3:
+				k.box(Vector3(-.12 + .12 * i, .028, -.018), Vector3(.008, .008, .24), Color(.95, .95, .92), Vector3(.5, 0, 0))
 		"medbox":
 			k.bevel(Vector3(0, -.02, -.10), Vector3(.30, .20, .20), .02, Color(0.93, 0.93, 0.90))
 			k.bevel(Vector3(0, .095, -.10), Vector3(.31, .04, .21), .012, Color(0.78, 0.16, 0.13))
@@ -754,6 +786,13 @@ static func bust(sd: int, role := "") -> MeshInstance3D:
 		for i in v.size():
 			k.v.append(t * v[i])
 			k.n.append((t.basis * nn[i]).normalized())
+	if role in ["engineer", "builder"]:
+		var hat := (prop("hardhat") as ArrayMesh).surface_get_arrays(0)
+		var t: Transform3D = glob["Head"]
+		for i in (hat[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+			k.v.append(t * (hat[Mesh.ARRAY_VERTEX][i] as Vector3))
+			k.n.append((t.basis * (hat[Mesh.ARRAY_NORMAL][i] as Vector3)).normalized())
+		k.c.append_array(hat[Mesh.ARRAY_COLOR] as PackedColorArray)
 	return k.instance()
 
 

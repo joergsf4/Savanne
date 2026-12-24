@@ -42,6 +42,64 @@ func _trial(c: Vector2, kind: String) -> void:
 				draw_circle(c + o, 1.1, ink)
 
 
+## Brücken samt Zufahrt und Baustellen
+func _works(m: Callable, _s: float) -> void:
+	var q := Game.quests
+	if q == null or q.campaign == null:
+		return
+	for p in q.campaign.projects:
+		if not p.has("bridge"):
+			continue
+		var b: Dictionary = world.bridges[p.bridge]
+		var ok := q.campaign.done(p)
+		for side: Dictionary in b.sides:
+			var pts: PackedVector2Array = side.pts
+			var l := PackedVector2Array()
+			for x: Vector2 in pts:
+				l.append(m.call(x.x, x.y))
+			if ok and l.size() > 1:
+				draw_polyline(l, Color(0.35, 0.17, 0.08), 4.0, true)
+				draw_polyline(l, Color(0.85, 0.52, 0.28), 2.0, true)
+			elif l.size() > 1:
+				for i in range(0, l.size() - 3, 6):
+					draw_line(l[i], l[i + 3], Color(0.40, 0.22, 0.10, 0.8), 2.0, true)
+		var c: Vector2 = m.call(b.mid.x, b.mid.z)
+		var d := ((m.call(b.b.x, b.b.z) as Vector2) - (m.call(b.a.x, b.a.z) as Vector2)).normalized()
+		var h := maxf(((m.call(b.b.x, b.b.z) as Vector2) - (m.call(b.a.x, b.a.z) as Vector2)).length() * 0.5, 12.0)
+		var n := d.orthogonal()
+		var ink := Color(0.24, 0.14, 0.08)
+		if ok:
+			draw_line(c - d * h, c + d * h, Color(0.93, 0.80, 0.56), 7.0, true)
+			for k: float in [-4.0, 4.0]:
+				draw_line(c - d * h + n * k, c + d * h + n * k, ink, 2.0, true)
+		else:
+			for k: float in [-4.0, 4.0]:
+				for i in 3:
+					var u := lerpf(-h, h, (i + 0.15) / 3.0)
+					draw_line(c + d * u + n * k, c + d * (u + h * 0.42) + n * k, Color(0.72, 0.16, 0.10), 2.0, true)
+
+
+func _cones(m: Callable) -> void:
+	var q := Game.quests
+	if q == null or q.campaign == null or q.intro() < 3:
+		return
+	for p in q.campaign.open():
+		var at := q.site_pos(p)
+		if at != Vector3.INF:
+			draw_set_transform(m.call(at.x, at.z) + Vector2(17, 11), 0.0, Vector2.ONE * 1.6)
+			_cone(Vector2.ZERO, q.campaign.wait(p) <= 0)
+			draw_set_transform(Vector2.ZERO)
+
+
+## Baustelle: Warnkegel, blass solange der Bau ruht
+func _cone(c: Vector2, go: bool) -> void:
+	var a := 1.0 if go else 0.55
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-7, 7), c + Vector2(0, -9), c + Vector2(7, 7)]), Color(UiKit.PAPER, a))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-5, 5), c + Vector2(0, -7), c + Vector2(5, 5)]), Color(0.93, 0.42, 0.10, a))
+	draw_line(c + Vector2(-2.6, 0.5), c + Vector2(2.6, 0.5), Color(UiKit.PAPER, a), 2.0, true)
+	draw_line(c + Vector2(-7, 6), c + Vector2(7, 6), Color(0.24, 0.14, 0.08, a), 2.0, true)
+
+
 func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.10, 0.06, 0.03, 0.6))
@@ -62,6 +120,7 @@ func _draw() -> void:
 			else:
 				for i in range(0, pts.size() - 3, 6):
 					draw_line(pts[i], pts[i + 3], Color(0.40, 0.22, 0.10), 2.0, true)
+	_works(m, s)
 	for t in world.trials:
 		_trial(m.call(t.pos.x, t.pos.z), t.kind)
 	var q := Game.quests
@@ -109,6 +168,7 @@ func _draw() -> void:
 			var main_goal := run == q.active
 			var pulse := 12.0 + 3.0 * sin(Time.get_ticks_msec() * 0.005)
 			draw_arc(c, pulse if main_goal else 11.0, 0, TAU, 24, Color(0.85, 0.15, 0.05, 1.0 if main_goal else 0.6), 3.0 if main_goal else 2.0, true)
+	_cones(m)
 	if Game.truck != null:
 		var tp := Game.truck.global_position
 		var c: Vector2 = m.call(tp.x, tp.z)
@@ -119,5 +179,5 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([c + a * 11, c - a * 7 + b * 6, c - a * 7 - b * 6]), Color(0.75, 0.12, 0.06))
 		draw_circle(c + Vector2(0, -32), 19.0, UiKit.PAPER, true, -1.0, true)
 		UiKit.draw_car(self, c + Vector2(0, -29), 27.0, Game.truck.kind, UiKit.INK)
-	var hint := "Gestrichelt: Fahrspur   Wellen: Morast   Punkte: Tiefsand   Dreieck: Steilhang   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")])
+	var hint := "Kegel: Baustelle   Gestrichelt: Fahrspur   Wellen: Morast   Punkte: Tiefsand   Dreieck: Steilhang   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")])
 	draw_string(f, Vector2(20, o.y + s + 34), hint, HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, UiKit.fit(hint, UiKit.fs(16), size.x - 40), UiKit.PAPER)

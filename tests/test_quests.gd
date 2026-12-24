@@ -712,6 +712,11 @@ func _village_well() -> void:
 	runner.check(qm.project().stage == 0, "Alter Spielstand ohne Brunnen lädt")
 
 
+## Das Brett ohne die Aufträge der Hauptgeschichte
+func side(p: Dictionary) -> Array[Quest]:
+	return Game.quests.offers_for(p).filter(func(q: Quest) -> bool: return q.kind != "main")
+
+
 func _boards(base: Dictionary) -> void:
 	var qm := Game.quests
 	Game.done_count = 0
@@ -730,11 +735,11 @@ func _boards(base: Dictionary) -> void:
 	Game.day += 1
 	runner.check(qm.offers_for(base) != day, "Am nächsten Tag hängt anderes am Brett")
 	Game.clock = 19.0
-	var night := qm.offers_for(base)
+	var night := side(base)
 	runner.check(night[0].kind == "search", "Abends wird jemand vermisst: %s" % night[0].text)
 	qm.start(night[0])
 	qm.abandon()
-	runner.check(qm.offers_for(base)[0].kind != "search", "Je Abend nur einmal")
+	runner.check(side(base)[0].kind != "search", "Je Abend nur einmal")
 	var board := qm.offers_for(base)
 	var r := qm.factory.make("breakdown", base)
 	qm.start(r)
