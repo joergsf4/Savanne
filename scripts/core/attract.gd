@@ -133,7 +133,8 @@ func _frame() -> void:
 		_ui.add_child(b)
 	_top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_logo = UiKit.label("CozyTruck", 40, Color(1.0, 0.86, 0.62))
+	_logo = UiKit.label(Logo.NAME, 40, Color(1.0, 0.86, 0.62))
+	_logo.add_theme_font_override("font", Logo.FONT)
 	_hint = UiKit.label("Antippen" if Game.touch else "Taste drücken", 22, Color(1.0, 0.95, 0.86))
 	for l: Label in [_logo, _hint]:
 		l.autowrap_mode = TextServer.AUTOWRAP_OFF

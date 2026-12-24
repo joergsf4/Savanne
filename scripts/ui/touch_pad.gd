@@ -96,6 +96,13 @@ func hints() -> Array[String]:
 			l.append("drive_mode")
 		elif truck.dt_train.lock < 2:
 			l.append("locks")
+	elif Game.quests != null and Game.quests.active != null and Game.quests.active.step().get("t", "") == "skill":
+		# Fahrschule: der Schalter, um den es gerade geht
+		var s := Game.quests.active.step()
+		if s.has("mode") and truck.dt_train.mode != int(s.mode):
+			l.append("drive_mode")
+		elif s.has("lock") and (truck.dt_train.lock < int(s.lock) or int(s.lock) == 0 and truck.dt_train.lock > 0):
+			l.append("locks")
 	if not truck.lights and (Game.clock < 6.0 or Game.clock > 18.5):
 		l.append("lights")
 	return l

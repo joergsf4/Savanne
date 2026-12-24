@@ -44,7 +44,23 @@ func run() -> void:
 			bad.append("Tankstellen fehlen")
 		if w.waters.is_empty() or w.muds.size() < 6 or w.herd_spots.size() < 6:
 			bad.append("zu wenig Wasser/Schlamm/Herden")
-		runner.check(bad.is_empty(), "Seed %d: %d ms, %d Orte, %.1f km Pisten, max. %.0f %%, %d Wasser, %d Schlamm, %d Herden, %d Gipfel %s" % [s, ms, w.places.size(), length / 1000.0, steep * 100, w.waters.size(), w.muds.size(), w.herd_spots.size(), w.peaks.size(), ", ".join(bad)])
+		var kinds := {"mud": 0, "sand": 0, "hill": 0}
+		for t in w.trials:
+			kinds[t.kind] += 1
+			if not w.reachable(t.foot if t.kind == "hill" else t.pos):
+				bad.append("%s %d nicht erreichbar" % [t.kind, t.id])
+			if w.road_dist(t.pos.x, t.pos.z) < (float(t.r) if t.kind != "hill" else 10.0):
+				bad.append("%s %d auf der Piste" % [t.kind, t.id])
+			var reach := 0
+			for p: Vector3 in t.posts:
+				reach += 1 if WorldGen.flat_dist(p, t.pos) < Winch.MAX_LEN - 5.0 else 0
+				if w.road_dist(p.x, p.z) < 3.5:
+					bad.append("Pfosten von %s %d auf der Piste (%.1f m)" % [t.kind, t.id, w.road_dist(p.x, p.z)])
+			if reach < (1 if t.kind == "hill" else 3):
+				bad.append("%s %d ohne Anker" % [t.kind, t.id])
+		if kinds.mud < 5 or kinds.sand < 5 or kinds.hill < 4:
+			bad.append("zu wenig Schlüsselstellen")
+		runner.check(bad.is_empty(), "Schlüsselstellen %s, Seed %d: %d ms, %d Orte, %.1f km Pisten, max. %.0f %%, %d Wasser, %d Schlamm, %d Herden, %d Gipfel %s" % [kinds, s, ms, w.places.size(), length / 1000.0, steep * 100, w.waters.size(), w.muds.size(), w.herd_spots.size(), w.peaks.size(), ", ".join(bad)])
 		if s == 1:
 			var w2 := WorldGen.new(1)
 			w2.generate()

@@ -33,8 +33,15 @@ func _ready() -> void:
 			_toasts.pop_front())
 
 
-func banner(title: String, lines: Array[String]) -> void:
-	_banner = {"title": title, "lines": lines, "l": 6.5}
+## stars: [[geschafft, Text], ...] mit einem Stern vor jeder Zeile
+func banner(title: String, lines: Array[String], stars: Array = []) -> void:
+	_banner = {"title": title, "lines": lines, "stars": stars, "l": 6.5 if stars.is_empty() else 9.0}
+
+
+## Rat vom Beifahrer: wie eine Meldung, aber auffälliger und länger
+func tip(t: String) -> void:
+	_toasts = _toasts.filter(func(x: Dictionary) -> bool: return not x.has("tip"))
+	_toasts.append({"t": t, "l": 8.0, "tip": true})
 
 
 func _process(dt: float) -> void:
@@ -240,14 +247,15 @@ func _room(at: Vector2, w: float, h: float) -> float:
 
 func _quest() -> void:
 	var q := quests.active
-	if q == null or Game.touch and not _banner.is_empty():
+	if q == null or Game.touch and (not _banner.is_empty() or quests.radio != null):
 		return
 	var w := 340.0 if Game.touch else 400.0
 	var at := _corner()
 	var o := Vector2.ZERO
 	var st := quests.step_text(q)
 	var th := _font.get_multiline_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17).y
-	var extra := (34.0 if not q.cargo.is_empty() else 0.0) + (24.0 if q.time_left >= 0.0 else 0.0)
+	var star := Stars.note(q)
+	var extra := (34.0 if not q.cargo.is_empty() else 0.0) + (24.0 if q.time_left >= 0.0 else 0.0) + (22.0 if star != "" else 0.0)
 	if Game.touch:
 		var key := "%s %d" % [q.title, q.idx]
 		if key != _step:
@@ -269,6 +277,10 @@ func _quest() -> void:
 		var c := Color(1, 0.45, 0.3) if q.time_left < 45.0 else Color.WHITE
 		_txt(o + Vector2(14, y + 10), "Zeit abgelaufen, bitte trotzdem helfen" if q.late else "Noch %d:%02d" % [int(q.time_left) / 60, int(q.time_left) % 60], 17, c)
 		y += 24.0
+	if star != "":
+		UiKit.draw_star(self, o + Vector2(22, y + 4), 8.0, Stars.still(q), 1.0, Color(1, 1, 1, 0.3))
+		_txt(o + Vector2(36, y + 9), star, UiKit.fit(star, 15, w - 50.0), Color(1, 1, 1, 0.85))
+		y += 22.0
 	if not q.cargo.is_empty():
 		var v: float = q.cargo.q
 		_bar(o + Vector2(14, y + 12), w - 28, v, Color(0.55, 0.78, 0.45) if v > 0.6 else Color(0.95, 0.5, 0.25), ("Wohlbefinden: " if q.cargo.people else "Fracht: ") + str(q.cargo.name), quests.cargo_note())
@@ -350,7 +362,7 @@ func fade_banner() -> void:
 
 
 func _banner_h() -> float:
-	return 74.0 + (_banner.lines as Array).size() * 28.0 * Game.text_scale
+	return 74.0 + ((_banner.lines as Array).size() + (_banner.stars as Array).size()) * 28.0 * Game.text_scale
 
 
 func _prompts() -> void:
@@ -395,12 +407,13 @@ func _prompts() -> void:
 	for i in range(_toasts.size() - 1, -1, -1):
 		var t := _toasts[i]
 		var a := clampf(float(t.l), 0, 1)
-		var w := _font.get_string_size(t.t, HORIZONTAL_ALIGNMENT_LEFT, -1, UiKit.fs(18)).x + 32
+		var tf := UiKit.fit(t.t, UiKit.fs(18), size.x * 0.5 if Game.touch else size.x - 700.0)
+		var w := _font.get_string_size(t.t, HORIZONTAL_ALIGNMENT_LEFT, -1, tf).x + 32
 		var x := size.x * 0.5 - w * 0.5
 		if Game.touch and (quests.active != null or quests.radio != null):
 			x = maxf(x, size.x * 0.5 - 134.0)      # links steht eine Tafel
-		_box(Rect2(x, y - 22 * ts, w, 32 * ts), Color(0.13, 0.08, 0.04, 0.55 * a))
-		_txt(Vector2(x, y), t.t, UiKit.fs(18), Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_CENTER, w)
+		_box(Rect2(x, y - 22 * ts, w, 32 * ts), Color(0.50, 0.26, 0.06, 0.88 * a) if t.has("tip") else Color(0.13, 0.08, 0.04, 0.55 * a))
+		_txt(Vector2(x, y), t.t, tf, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_CENTER, w)
 		y += 38.0 * ts if Game.touch else -38.0
 	if quests.radio != null:
 		# Ohne laufenden Auftrag ist links Platz, rechts liegen beim Tippen die Knöpfe
@@ -431,5 +444,12 @@ func _prompts() -> void:
 		var r := Rect2(size.x * 0.5 - bw * 0.5, 112.0 if Game.touch else size.y * 0.26, bw, h)
 		_box(r, Color(0.97, 0.91, 0.78, 0.94 * a))
 		_txt(r.position + Vector2(0, 44), _banner.title, 28, Color(UiKit.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, bw)
+		var won: Array = _banner.stars
+		for i in won.size():
+			var sy := 78.0 + (lines.size() + i) * lh
+			var sf := UiKit.fit(won[i][1], UiKit.fs(18), bw - 120.0)
+			var sw := _font.get_string_size(won[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, sf).x
+			UiKit.draw_star(self, r.position + Vector2(bw * 0.5 - sw * 0.5 - 16.0, sy - 6.0 * ts), 11.0 * ts, won[i][0], a)
+			_txt(r.position + Vector2(bw * 0.5 - sw * 0.5 + 6.0, sy), won[i][1], sf, Color(UiKit.INK, a if won[i][0] else a * 0.55))
 		for i in lines.size():
 			_txt(r.position + Vector2(16, 78 + i * lh), lines[i], UiKit.fit(lines[i], UiKit.fs(19), bw - 32.0), Color(UiKit.INK, a), HORIZONTAL_ALIGNMENT_CENTER, bw - 32.0)

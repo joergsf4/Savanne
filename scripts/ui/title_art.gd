@@ -23,7 +23,7 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(w, 0), Vector2(w, h), Vector2(0, h)]), PackedColorArray([Color(0.36, 0.30, 0.50), Color(0.36, 0.30, 0.50), Color(1.0, 0.62, 0.32), Color(1.0, 0.62, 0.32)]))
-	draw_circle(Vector2(w * 0.8, h * 0.56), h * 0.09, Color(1.0, 0.90, 0.62))
+	draw_circle(Vector2(w * 0.27, h * 0.62), h * 0.09, Color(1.0, 0.90, 0.62))
 	var n := FastNoiseLite.new()
 	n.seed = 4
 	for k in 3:

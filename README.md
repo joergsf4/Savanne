@@ -1,4 +1,4 @@
-# CozyTruck
+# Heart of Africa
 
 **Im Browser spielen: https://joergsf4.github.io/Savanne/**
 
@@ -50,7 +50,12 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 - Dörfer: Tagsüber wird Hirse gestampft, gekocht, Wasser geholt, geerntet, verkauft, gefegt und geschwatzt. Kinder spielen Fußball, Fangen und Seilspringen und kommen winkend angelaufen, wenn der Wagen langsam vorbeikommt. In manchen Orten hält ein Safaribus mit Touristen, die alles fotografieren, auch den Wagen. Ab etwa 17:40 Uhr trifft sich das Dorf am Feuer, nach 21:30 Uhr schläft es. Wer im Weg steht, springt zur Seite.
 - Tiere: Löwen, Nashörner, Elefanten, Zebras, Gnus und viele mehr leben in der Steppe, Flusspferde, Krokodile und Flamingos am Wasser. Sie grasen, ruhen und heben den Kopf, wenn der Wagen kommt. Wer schnell heranfährt, jagt die ganze Herde auf; wer schleicht, kommt nah heran. Kuhreiher, Kronenkraniche, Perlhühner, Gabelracken, Geier und Flamingos fliegen auf und landen ein Stück weiter.
 - Pisten queren den Fluss an flachen Furten. Tieferes Wasser bremst stark.
-- Feststecken: 4L einlegen, Sperren schließen, wenig Gas geben. Sonst die Winde an einen Baum hängen und das Auto herausziehen.
+- Schlüsselstellen: Morast, Tiefsand und Steilhänge sind mit Warntafel und rot-weißen Pfosten markiert und stehen auf der Karte (Wellen, Punkte, Dreieck). Auf Pisten liegt keine. Im Morast helfen 4L, beide Sperren und wenig Gas, im Tiefsand 4L und die Mittelsperre, am Steilhang 4L, beide Sperren und halbes Gas; bergab bremst in 4L der Motor. Vollgas gräbt die Räder ein.
+- Feststecken: Kurze Tipps nennen Ursache und nächsten Schritt (in den Optionen abschaltbar). Hilft nichts mehr, die Winde an einen Baum oder Pfosten hängen und das Auto herausziehen. Nachlesen lässt sich alles in der Pause unter „Fahrtechnik“.
+- Fahrschule: In der Werkstatt gibt es vier kurze, freiwillige Übungen: Steilhang, Sperren im Morast, Selbstbergung und Lasten ziehen.
+- Geländeaufträge: Funkmast auf dem Steilhang, Messgerät aus Tiefsand oder Morast, Safaribus bergen, Vermessung an drei Stellen und die Expedition, die alles verbindet. Mittlere gibt es ab 5, schwere ab 12 Sternen, die Expedition ab 25.
+- Sterne: Jeder Auftrag bringt bis zu drei, für das Erledigen, für gute Behandlung von Fracht, Gästen oder Auto und für ein freiwilliges Bonusziel (Zeit, ohne Winde, ohne Schaden und Ähnliches). Jeder Zusatzstern bringt 10 % mehr Lohn. Scheitern kann man daran nicht.
+- Wendungen: Bei etwa jedem dritten Auftrag passiert unterwegs etwas: ein Baumstamm oder Rinder auf der Piste, jemand braucht Starthilfe, oder per Funk kommt ein neues Ziel gegen Aufpreis. Nichts davon ist Pflicht.
 - Gespeichert wird automatisch in Orten, nach jedem Auftragsschritt und beim Beenden.
 
 | Funktion | Gamepad | Tastatur |
@@ -88,7 +93,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 
 Das Automodell steht in `scripts/art/truck_model.gd`. Die Lichtstimmung je Uhrzeit steuert die Tabelle `KEYS` in `scripts/world/day_cycle.gd`. Die Bildrate ist auf 60 begrenzt (`run/max_fps` in `project.godot`).
 
-Das Fahrgefühl lässt sich über die Konstanten oben in `scripts/vehicle/truck.gd` abstimmen, der Untergrund über die Tabelle `SURF`, Motor und Getriebe in `drivetrain.gd`.
+Das Fahrgefühl lässt sich über die Konstanten oben in `scripts/vehicle/truck.gd` abstimmen, der Untergrund über die Tabelle `SURF`, die Schlüsselstellen über `TRIAL` (gesucht werden sie in `scripts/world/trials.gd`), Motor und Getriebe in `drivetrain.gd`.
 
 Menschen entstehen in `scripts/art/folk.gd` (Körper, Kleidung, Werkzeug), `scripts/art/faces.gd` (Köpfe, Gesichter, Frisuren) und `scripts/actors/figure.gd` (Bewegung), der Tagesablauf der Orte in `scripts/actors/village_life.gd`. `-- menschen out/menschen` fotografiert sie wie die Tiere, `-- gesicht <Ordner>` die Gesichter und `-- bewegung film <Ordner> <Name>` Bildfolgen der Bewegungen.
 
@@ -104,6 +109,8 @@ Alle Tiere entstehen in `scripts/art/fauna.gd` (Form) und `scripts/actors/critte
 tests/run.sh            # alles, Teile laufen gleichzeitig
 tests/run.sh drive pad  # nur einzelne Bereiche
 ```
+
+Der Speicherordner heißt weiter `CozyTruck` (`custom_user_dir_name`), damit ältere Spielstände gefunden werden. Die Titelschrift ist Berkshire Swash (`assets/fonts`, Lizenz OFL).
 
 Protokolle liegen danach in `out/log`. Die Tests nutzen einen eigenen Spielstand.
 

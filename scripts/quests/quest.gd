@@ -9,10 +9,12 @@ extends RefCounted
 ##   calm   sich einem Tier langsam nähern                       ent, r
 ##   herd   Herde zum Ziel treiben                               ent, pos, r
 ##   shoot  Gäste fotografieren, solange die Tiere ruhig bleiben  herd, r, tight, dur
+##   skill  Fahrtechnik: Ort erreichen und Schalter richtig stellen  pos, r|far, mode, lock, hook, slow
+##   tour   mehrere Punkte in freier Reihenfolge                  pts, done, r, dur, prompt
 ##   photo  wie act neben einer Wildherde (alte Spielstände)     herd, r
 ## step.do enthält Aktionen beim Abschluss: [["load", {...}], ["unload"], ["remove", id], ["say", text], ["timer", s]]
 
-const FIELDS := ["kind", "title", "text", "place", "steps", "idx", "reward", "rep", "time_left", "late", "cargo", "entities", "thanks", "extra", "combo"]
+const FIELDS := ["kind", "title", "text", "place", "steps", "idx", "reward", "rep", "time_left", "late", "cargo", "entities", "thanks", "extra", "combo", "level", "bonus", "run", "twist"]
 
 var kind := ""
 var title := ""
@@ -28,6 +30,10 @@ var cargo := {}
 var entities: Array = []
 var thanks := "Vielen Dank!"
 var extra := ""                ## Herkunft: intro, night, project, mate (passt zum Ziel), board
+var level := 1                 ## 1 leicht, 2 mittel, 3 schwer
+var bonus := {}                ## Bonusziel, siehe stars.gd
+var run := {}                  ## was bisher geschah: Zeit, Schaden, Winde
+var twist := {}                ## Wendung unterwegs, siehe twists.gd
 var combo := false             ## war zusammen mit einem anderen Auftrag unterwegs
 
 # Nur zur Laufzeit
@@ -41,6 +47,16 @@ var action := ""
 var mark: Node3D               ## Ring und Pfeil am Ziel
 var mark_key := ""
 var arrow: MeshInstance3D
+
+
+## Platzhalter wie {locks} durch die Taste des aktuellen Geräts ersetzen
+static func say(t: String) -> String:
+	if not "{" in t:
+		return t
+	for a: String in ["drive_mode", "locks", "winch", "reel_in", "reel_out", "handbrake", "interact"]:
+		t = t.replace("{%s}" % a, Game.glyph(a))
+	# Auf dem Handy heißt der Knopf wie das Gerät, einmal nennen genügt
+	return t.replace("Winde [Winde]", "[Winde]").replace("  ", " ").replace(" ,", ",").replace(" .", ".").strip_edges()
 
 
 func step() -> Dictionary:
@@ -68,7 +84,7 @@ func slots() -> Array[String]:
 	var out: Array[String] = []
 	var loads: Array = [] if cargo.is_empty() else [cargo]
 	for s: Dictionary in steps:
-		if s.t in ["pull", "herd"] and not "work" in out:
+		if s.t in ["pull", "herd", "tour"] and not "work" in out:
 			out.append("work")
 		for a: Array in s.get("do", []):
 			if a[0] == "load":
@@ -79,4 +95,7 @@ func slots() -> Array[String]:
 		var k := "hitch" if c.has("trailer") else ("seat" if c.get("people", false) and c.get("model", "") != "antelope" else "bed")
 		if not k in out:
 			out.append(k)
+	# Durch Morast und über Steilhänge nie mit Anhänger
+	if kind in ["offroad", "school"] and not "hitch" in out:
+		out.append("hitch")
 	return out

@@ -40,6 +40,8 @@ var places: Array[Dictionary] = []
 ## Wasserstellen: {pos, r, level}
 var waters: Array[Dictionary] = []
 var muds: Array[Dictionary] = []
+var trials: Array[Dictionary] = []       ## Schlüsselstellen, siehe trials.gd
+var _trial_tiles: Dictionary = {}
 var peaks: Array[Dictionary] = []
 var roads: Array[Dictionary] = []
 var herd_spots: Array[Dictionary] = []
@@ -133,6 +135,7 @@ func generate() -> void:
 	_make_shore(rng)
 	_make_herds(rng)
 	_make_wildlife()
+	Trials.find(self)
 	_step(1.0, 6)
 
 
@@ -319,6 +322,15 @@ func surface_at(x: float, z: float) -> int:
 	if road_dist(x, z) < 3.4:
 		return Surf.TRACK if road_k[k] == 1 else Surf.ROAD
 	return s
+
+
+## Schlüsselstelle unter diesem Punkt: [Art, Tiefe 0 bis 1], leer wenn keine
+func trial_at(x: float, z: float) -> Array:
+	for t: Dictionary in _trial_tiles.get(Vector2i(floori(x / COL_TILE), floori(z / COL_TILE)), []):
+		var d := Vector2(x - t.pos.x, z - t.pos.z).length()
+		if d < float(t.r):
+			return [t.kind, float(t.depth) * (1.0 - smoothstep(float(t.r) * 0.7, float(t.r), d))]
+	return []
 
 
 func nearest_place(p: Vector3) -> Dictionary:

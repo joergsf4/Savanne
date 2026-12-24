@@ -43,9 +43,63 @@ func input(g := 0.0, b := 0.0, s := 0.0, h := 0.0) -> void:
 ## Teile: stand, shake, hill, turn. Ohne Angabe laufen alle nacheinander.
 func run() -> void:
 	var a := OS.get_cmdline_user_args()
-	for part: String in ["stand", "shake", "hill", "turn", "trailer", "brems"]:
+	for part: String in ["stand", "shake", "hill", "turn", "trailer", "brems", "gelaende"]:
 		if a.size() < 2 or a[1] == part:
 			await call("_" + part)
+
+
+## Eine Schlüsselstelle von 18 m Länge, quer versetzt, damit nicht ein Fleckenmuster allein zählt
+func _through(kind: String, depth: float, deg: float, mode: int, lock: int, gas: float, kmh: float, lane: int) -> float:
+	await setup({"mud": WorldGen.Surf.MUD, "sand": WorldGen.Surf.SAND, "hill": WorldGen.Surf.EARTH}[kind], deg)
+	truck.global_position.x = lane * 6.0
+	var dir := -ground.global_basis.z
+	var from := truck.global_position
+	truck.trial_override = func(p: Vector3) -> Array:
+		var d := (p - from).dot(dir)
+		return [kind, depth * smoothstep(3.0, 6.0, d) * (1.0 - smoothstep(20.0, 23.0, d))] if d > 3.0 and d < 23.0 else []
+	truck.dt_train.mode = mode as Drivetrain.Mode
+	truck.dt_train.lock = lock
+	input(0, 0, 0, 1)
+	await ticks(60)
+	if kmh > 0.0:
+		truck.linear_velocity = dir * kmh / 3.6
+		for w in truck.wheels:
+			w.omega = kmh / 3.6 / TruckWheel.R
+	var best := 0.0
+	var still := 0
+	for i in 120 * 25:
+		input(gas)
+		await ticks(1)
+		var d := (truck.global_position - from).dot(dir)
+		still = 0 if d > best + 0.004 else still + 1
+		best = maxf(best, d)
+		if best > 25.0 or still > 480:
+			break
+	return best
+
+
+func _gelaende() -> void:
+	var a := OS.get_cmdline_user_args()
+	for c: Array in [["mud", 0.8, 0.0], ["mud", 1.0, 0.0], ["sand", 0.75, 0.0], ["sand", 1.0, 0.0], ["hill", 1.0, 16.0], ["hill", 1.0, 20.0], ["hill", 1.0, 24.0]]:
+		if a.size() > 2 and a[2] != "%s%d" % [c[0], int(c[2] if c[0] == "hill" else c[1] * 100)]:
+			continue
+		var hits := {}
+		for m: Array in [["4H offen Vollgas", 1, 0, 1.0, 0.0], ["4H offen halb", 1, 0, 0.4, 0.0], ["4H Schwung 35", 1, 0, 0.8, 35.0], ["4H beide Sperren halb", 1, 2, 0.4, 0.0], ["4L offen halb", 2, 0, 0.45, 0.0], ["4L Mitte halb", 2, 1, 0.45, 0.0], ["4L beide halb", 2, 2, 0.45, 0.0], ["4L beide Vollgas", 2, 2, 1.0, 0.0]]:
+			var got := PackedStringArray()
+			var ok := 0
+			for lane in 4:
+				var d := await _through(c[0], c[1], c[2], m[1], m[2], m[3], m[4], lane)
+				got.append("%.0f" % d)
+				ok += 1 if d > 25.0 else 0
+			hits[m[0]] = ok
+			print("   %s %.2f %d Grad, %s: %d/4 (%s)" % [c[0], c[1], c[2], m[0], ok, " ".join(got)])
+		# Höchstens so viele von vier Bahnen dürfen mit der falschen Technik gelingen
+		var limit: Dictionary = {"mud80": {"4H offen Vollgas": 2, "4L offen halb": 2}, "mud100": {"4H offen Vollgas": 0, "4L offen halb": 0, "4L beide Vollgas": 1}, "sand100": {"4H offen Vollgas": 0, "4L offen halb": 1}, "hill24": {"4H offen Vollgas": 0, "4L offen halb": 0}}.get("%s%d" % [c[0], int(c[2] if c[0] == "hill" else c[1] * 100)], {})
+		var wrong := PackedStringArray()
+		for k: String in limit:
+			if hits[k] > int(limit[k]):
+				wrong.append("%s zu leicht" % k)
+		runner.check(hits["4L beide halb"] == 4 and wrong.is_empty(), "%s %.2f %d Grad: 4L, beide Sperren, wenig Gas kommt immer durch %s" % [c[0], c[1], c[2], ", ".join(wrong)])
 
 
 func _stand() -> void:

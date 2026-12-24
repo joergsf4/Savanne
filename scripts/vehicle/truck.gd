@@ -38,11 +38,23 @@ const SURF := {
 	WorldGen.Surf.WATER: [0.46, 0.110, 0.110, 0.03],
 }
 
+# Schlüsselstellen: Halt an schlechten und guten Flecken, Einsinken rollend und eingegraben (m),
+# Verlust an Halt durch Schlupf, Widerstand am Wagen rollend und eingegraben
+const TRIAL := {
+	"mud": [0.05, 0.68, 0.05, 0.13, 0.35, 0.12, 0.22],
+	"sand": [0.24, 0.52, 0.04, 0.12, 0.40, 0.20, 0.32],
+	"hill": [0.44, 0.92, 0.00, 0.05, 0.34, 0.0, 0.0],
+}
+
 signal bumped(strength: float)
 signal bottomed(strength: float)     ## Feder schlägt durch
 
 var world: WorldGen
 var surface_override := -1
+var trial_override := Callable() ## Tests: Punkt -> [Art, Tiefe]
+var trial := ""                  ## Art der Schlüsselstelle unter den Rädern
+var bog := 0.0                   ## wie tief der Wagen darin steht (0 bis 1)
+var _patch := FastNoiseLite.new()
 var wheels: Array[TruckWheel] = []
 var dt_train := Drivetrain.new()
 var winch: Winch
@@ -111,6 +123,9 @@ func _init() -> void:
 	_rough.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_rough.frequency = 0.15
 	_rough.fractal_octaves = 3
+	_patch.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_patch.frequency = 0.42
+	_patch.fractal_type = FastNoiseLite.FRACTAL_NONE
 	for i in 4:
 		var w := TruckWheel.new()
 		w.front = i < 2
@@ -269,11 +284,16 @@ func _physics_process(dt: float) -> void:
 	var grip := 1.12 if Game.has_upgrade("tires") else 1.0
 	avg_slip = 0.0
 	wet = 0.0
+	bog = 0.0
+	trial = ""
 	for w in wheels:
 		w.fx = 0.0
 		w.fy = 0.0
 		if w.contact:
 			_contact_frame(w, com, grip, dt)
+			if w.bog > 0.0:
+				bog = maxf(bog, w.bog)
+				trial = w.trial
 	var h := dt / SUBSTEPS
 	for s in SUBSTEPS:
 		dt_train.step(wheels, h)
@@ -287,6 +307,9 @@ func _physics_process(dt: float) -> void:
 		if w.contact:
 			var force := w.normal * w.load_n + w.fwd * w.fx + w.right * w.fy
 			var off := w.point - global_position
+			if w.plow > 0.0:
+				# Der Wall vor dem Rad hält den Wagen selbst fest, nicht nur das Rad
+				force -= w.fwd * w.plow * clampf(w.vx / 0.05, -1.0, 1.0)
 			apply_force(force, off)
 			if w.body != null and is_instance_valid(w.body):
 				w.body.apply_force(-force, w.point - w.body.global_position)
@@ -363,6 +386,13 @@ func _surface(p: Vector3) -> int:
 	return world.surface_at(p.x, p.z) if world != null else WorldGen.Surf.ROAD
 
 
+## Schlüsselstelle an diesem Punkt: [Art, Tiefe], leer wenn keine
+func _trial(p: Vector3) -> Array:
+	if trial_override.is_valid():
+		return trial_override.call(p)
+	return world.trial_at(p.x, p.z) if world != null else []
+
+
 func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, dt: float) -> void:
 	var fwd := (-global_basis.z).rotated(up, -w.steer)
 	var hubw := global_transform * w.pos
@@ -404,9 +434,20 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 			bump -= smoothstep(0.52, 0.72, ph) * 0.08
 	# Weicher Boden: durchdrehende Räder graben sich ein, Rollen befreit.
 	var soft: float = sp[3]
-	if soft > 0.0 and w.body == null:
+	var tr: Array = _trial(w.point) if w.body == null else []
+	w.bog = float(tr[1]) if not tr.is_empty() else 0.0
+	w.trial = str(tr[0]) if not tr.is_empty() else ""
+	if (soft > 0.0 or w.bog > 0.0) and w.body == null:
 		var dig := soft * (0.45 + clampf(w.slip / 4.0, 0.0, 1.0) * 1.1)
-		w.sink = move_toward(w.sink, dig, dt * (0.05 if dig > w.sink else 0.09))
+		if w.bog > 0.0:
+			var k: Array = TRIAL[w.trial]
+			# Wer durchdreht, gräbt sich ein; wer rollt, kommt langsam wieder hoch
+			var spin := clampf((w.slip - 1.0) / 3.5, 0.0, 1.0)
+			w.dug = move_toward(w.dug, spin, dt * (0.9 if spin > w.dug else 0.25))
+			dig += w.bog * (float(k[2]) + float(k[3]) * w.dug)
+		else:
+			w.dug = 0.0
+		w.sink = move_toward(w.sink, dig, dt * (0.05 + 0.06 * w.bog if dig > w.sink else 0.09))
 	else:
 		w.sink = move_toward(w.sink, 0.0, dt * 0.4)
 	var target := best + bump - w.sink
@@ -443,8 +484,18 @@ func _contact_frame(w: TruckWheel, com: Vector3, grip: float, dt: float) -> void
 	w.vx = v.dot(w.fwd)
 	w.vy = v.dot(w.right)
 	w.mu = float(sp[0]) * grip * clampf(1.0 - LOAD_SENS * (w.load_n / WHEEL_LOAD - 1.0), 0.75, 1.12)
+	if w.bog > 0.0:
+		# Fleckiger Boden: Selten stehen alle Räder zugleich gut, dafür sind die Sperren da
+		var k: Array = TRIAL[w.trial]
+		var spot := lerpf(k[0], k[1], smoothstep(-0.35, 0.35, _patch.get_noise_2d(w.point.x, w.point.z)))
+		spot *= 1.0 - float(k[4]) * clampf((w.slip - 0.5) / 4.0, 0.0, 1.0)
+		w.mu = lerpf(w.mu, spot * grip, w.bog)
 	if w.surface == WorldGen.Surf.WATER:
 		wet = maxf(wet, 1.0)
+	var drag := 0.0
+	if w.bog > 0.0:
+		drag = w.bog * (float(TRIAL[w.trial][5]) + float(TRIAL[w.trial][6]) * w.dug)
+	w.plow = w.load_n * drag
 	w.roll_res = w.load_n * (float(sp[1]) + w.sink * 0.9) * TruckWheel.R
 
 

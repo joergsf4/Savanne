@@ -635,4 +635,108 @@ func run() -> void:
 		main.open_journal()
 		await grab("gebiet_buch")
 		main._close_overlay()
+	if want("duo"):
+		await _duo(w)
+	if want("technik"):
+		await _technik(w)
 	Game.playing = false
+
+
+## Schlüsselstellen, Geländeaufträge, Fahrschule, Sterne und Wendungen
+func _technik(w: WorldGen) -> void:
+	var qm := Game.quests
+	var hud: Hud = main.hud
+	Game.clock = 10.0
+	Game.done_count = 20
+	qm.salts = {"intro": 3, "stars": 30}
+	for k: String in ["mud", "sand", "hill"]:
+		var t: Dictionary = w.trials.filter(func(x: Dictionary) -> bool: return x.kind == k)[0]
+		var road: Vector3 = w.nearest_place(t.pos).pos
+		var f: Vector3 = (t.foot if k == "hill" else road) - (t.pos as Vector3)
+		f.y = 0.0
+		f = f.normalized()
+		var p := w.ground(t.pos.x + f.x * (float(t.r) + 7.0), t.pos.z + f.z * (float(t.r) + 7.0))
+		await at(p, atan2(f.x, f.z))
+		main.cam.make_current()
+		hud._banner = {}
+		hud._toasts.clear()
+		await grab("technik_" + k)
+		if k == "mud":
+			await at(t.pos, atan2(f.x, f.z))
+			main.truck.in_gas = 0.9
+			for i in 420:
+				await get_tree().physics_frame
+			await grab("technik_steckt")
+			main.truck.in_gas = 0.0
+	for v: Array in [[0, "mast"], [1, "ballon"], [5, "bus"]]:
+		var q := qm.factory.make("offroad", w.places[0], v[0])
+		qm.start(q)
+		var e: Dictionary = q.entities[0]
+		var o: Vector3 = e.pos
+		await at(w.ground(o.x + 16.0, o.z + 16.0), PI * 0.25)
+		hud._banner = {}
+		hud._toasts.clear()
+		main.cam.make_current()
+		await grab("technik_hud_" + str(v[1]))
+		free_cam(w.ground(o.x + 7.0, o.z + 6.0) + Vector3(0, 3.0, 0), o + Vector3(0, 1.6, 0))
+		await grab("technik_" + str(v[1]))
+		qm.abandon(q)
+	main.cam.make_current()
+	var g := w.place_of_kind("garage")
+	var st := main._start_pose(g)
+	await at(st.origin, st.basis.get_euler().y)
+	main.open_place(g)
+	await grab("technik_ort")
+	(main._overlay as PlaceMenu)._school()
+	await grab("technik_schule")
+	main._close_overlay()
+	main.open_pause()
+	(main._overlay as GameMenu)._technique()
+	await grab("technik_seite")
+	main._close_overlay()
+	main.toggle_map()
+	await grab("technik_karte")
+	main.toggle_map()
+	var d := qm.factory.make("delivery", w.places[1], 0)
+	qm.start(d)
+	qm._advance(d)
+	hud._banner = {}
+	hud._toasts.clear()
+	Twists._offer(qm, d)
+	await grab("technik_funk")
+	qm.radio = null
+	d.idx = d.steps.size() - 1
+	qm._finish(d)
+	await get_tree().create_timer(1.0).timeout
+	await grab("technik_fertig")
+	hud._banner = {}
+	hud._toasts.clear()
+	var les := qm.factory.make("school", g, 1)
+	qm.start(les)
+	qm._advance(les)
+	await grab("technik_uebung")
+	qm.abandon(les)
+
+
+func _duo(w: WorldGen) -> void:
+	Game.clock = 9.0
+	main.hud._banner = {}
+	main.intro()
+	for i in 6:
+		await get_tree().create_timer(0.75).timeout
+		await grab("duo_intro_%d" % i)
+	var d: Duo = main.root.find_children("*", "Duo", true, false)[0]
+	var p := d.at[1]
+	var b := Vector3(-sin(d._yaw[1]), 0, -cos(d._yaw[1]))
+	await at(w.ground(p.x - b.x * 20.0, p.z - b.z * 20.0), d._yaw[1])
+	main.cam.make_current()
+	main.hud._banner = {}
+	await grab("duo_fahrt")
+	for i in 5:
+		p = (d.at[0] + d.at[1]) * 0.5
+		b = Vector3(-sin(d._yaw[0]), 0, -cos(d._yaw[0]))
+		var side := b.cross(Vector3.UP)
+		var o := p + side * 2.6 + b * 1.6
+		free_cam(w.ground(o.x, o.z) + Vector3(0, 0.75, 0), p + Vector3(0, 0.35, 0))
+		await grab("duo_%d" % i)
+		await get_tree().create_timer(0.25).timeout

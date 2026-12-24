@@ -19,6 +19,9 @@ var normal := Vector3.UP
 var body: RigidBody3D        ## bewegliches Objekt unter dem Rad
 var surface := 0
 var sink := 0.0
+var bog := 0.0               ## Tiefe der Schlüsselstelle unter dem Rad
+var trial := ""
+var dug := 0.0               ## wie weit sich das Rad eingegraben hat (0 bis 1)
 var zx := 0.0
 var zy := 0.0
 var slip := 0.0
@@ -26,6 +29,7 @@ var angle := 0.0             ## Rollwinkel für die Anzeige
 var mu := 0.7
 var brake := 0.0
 var roll_res := 0.0
+var plow := 0.0              ## Kraft, mit der weicher Boden den Wagen festhält
 var drive := 0.0
 var vx := 0.0
 var vy := 0.0

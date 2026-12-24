@@ -2,13 +2,14 @@ class_name QuestFactory
 extends RefCounted
 ## Baut konkrete Aufträge aus Karte und Zufall. Jede Funktion liefert null, wenn kein Ort passt.
 
-const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol", "search", "project", "safari"]
-const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt", "safari": "Fotosafari"}
+const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol", "search", "project", "safari", "offroad"]
+const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt", "safari": "Fotosafari", "offroad": "Gelände", "school": "Fahrschule"}
 const NAMES: Array[String] = ["Amani", "Zuri", "Baraka", "Neema", "Juma", "Asha", "Kito", "Imani", "Tumaini", "Rehema", "Sefu", "Nia"]
 
 var w: WorldGen
 var yards: Dictionary       ## Orts-ID -> Position des Hofs
 var rng := RandomNumberGenerator.new()
+var tier := 4               ## schwerste Geländeaufträge, die schon frei sind
 var near := false           ## nur kurze Wege, für die ersten Aufträge
 var dest: Dictionary = {}   ## festes Ziel für Aufträge, die zu einem laufenden passen
 
@@ -20,16 +21,16 @@ func _init(world: WorldGen, y: Dictionary) -> void:
 
 func offers(place: Dictionary, salt: int, n := 3) -> Array[Quest]:
 	rng.seed = hash([w.seed_value, place.id, salt])
-	var pool: Array[String] = ["delivery", "delivery", "passenger", "winch", "breakdown", "animal", "medicine", "trailer", "trailer", "patrol", "safari", "safari"]
+	var pool: Array[String] = ["delivery", "delivery", "passenger", "winch", "breakdown", "animal", "medicine", "trailer", "trailer", "patrol", "safari", "safari", "offroad", "offroad"]
 	match place.kind:
 		"clinic":
 			pool = ["medicine", "medicine", "delivery", "passenger"]
 		"ranger":
-			pool = ["patrol", "patrol", "patrol", "animal", "animal", "passenger", "winch", "safari", "safari", "safari"]
+			pool = ["patrol", "patrol", "patrol", "animal", "animal", "passenger", "winch", "safari", "safari", "offroad", "offroad", "offroad"]
 		"garage":
-			pool = ["delivery", "breakdown", "winch", "delivery", "passenger", "trailer", "trailer", "safari"]
+			pool = ["delivery", "breakdown", "winch", "delivery", "passenger", "trailer", "trailer", "safari", "offroad", "offroad", "offroad"]
 		"fuel":
-			pool = ["breakdown", "breakdown", "delivery", "passenger", "winch", "trailer", "safari"]
+			pool = ["breakdown", "breakdown", "delivery", "passenger", "winch", "trailer", "safari", "offroad"]
 	var out: Array[Quest] = []
 	var used: Array[String] = []
 	for t in 24:
@@ -70,9 +71,15 @@ func make(k: String, place: Dictionary, variant := -1) -> Quest:
 			q = _project(place, maxi(variant, 0))
 		"safari":
 			q = _safari(place, variant)
+		"offroad":
+			q = _offroad(place, variant)
+		"school":
+			q = _school(place, variant)
 	if q != null:
 		q.kind = k
 		q.place = place.id
+		if q.kind != "offroad":
+			Stars.grade(q)
 	return q
 
 
@@ -175,6 +182,208 @@ func _mud_spot(near: Vector3) -> Dictionary:
 	return c[rng.randi_range(0, mini(c.size() - 1, 4))]
 
 
+## Schlüsselstelle einer Art in der Nähe; level 0 = egal
+func _trial(near_to: Vector3, kind: String, level := 0, skip: Array = []) -> Dictionary:
+	var c: Array[Dictionary] = w.trials.filter(func(t: Dictionary) -> bool: return t.kind == kind and (level == 0 or t.level == level) and not t.id in skip)
+	if c.is_empty():
+		return {}
+	c.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return WorldGen.flat_dist(x.pos, near_to) < WorldGen.flat_dist(y.pos, near_to))
+	return c[rng.randi_range(0, 0 if near else mini(c.size() - 1, 3))]
+
+
+## Aufträge an Schlüsselstellen. Varianten: 0 Funkmast, 1 Tiefsand, 2 Morast leicht, 3 Vermessung,
+## 4 Funkmast schwer, 5 Bus, 6 Morast schwer, 7 Expedition
+func _offroad(a: Dictionary, v: int) -> Quest:
+	if v < 0:
+		var can: Array[int] = [0, 1, 2]
+		if tier >= 2:
+			can = [0, 1, 2, 3, 4, 5]
+		if tier >= 3:
+			can = [1, 3, 4, 5, 6, 6]
+		if tier >= 4:
+			can = [3, 4, 5, 6, 7, 7]
+		v = can[rng.randi() % can.size()]
+	var q := Quest.new()
+	q.kind = "offroad"
+	q.rep = 8
+	var part := {"name": "Funkgerät", "model": "crate", "mass": 60.0, "limit": 3.4, "q": 1.0, "people": false}
+	match v:
+		0, 4:
+			var t := _trial(a.pos, "hill", 2 if v == 4 else 1)
+			if t.is_empty():
+				t = _trial(a.pos, "hill")
+			if t.is_empty():
+				return null
+			q.level = 2 if v == 4 else 1
+			q.title = "Funkmast am Steilhang" if v == 4 else "Funkmast auf der Anhöhe"
+			q.text = "Oben ist der Funk ausgefallen. Der Hang hat %d Grad: 4L, Sperren und wenig Gas. Hinunter bremst der Motor." % int(t.deg)
+			q.entities = [_mast(t)]
+			q.steps = [_load(a, "Funkgerät einladen", "Funkgerät %s einladen" % WorldGen.in_yard(a), part)] + _up_down(t)
+			q.reward = _pay(_km(a.pos, t.pos), 95 + 30 * int(t.level))
+			q.thanks = "Der Funk steht wieder. Man hört dich bis ins letzte Dorf."
+			Stars.grade(q, "car")
+		1, 2, 6:
+			var t := _trial(a.pos, "sand" if v == 1 else "mud", 0 if v == 1 else (2 if v == 6 else 1))
+			if t.is_empty():
+				t = _trial(a.pos, "mud")
+			if t.is_empty():
+				return null
+			var where: String = "Tiefsand" if t.kind == "sand" else "Morast"
+			q.level = {1: 1, 2: 2, 6: 3}[v]
+			q.title = "Wetterballon im %s" % where
+			q.text = "Ein Wetterballon ist mitten im %s gelandet. %s Bring das Messgerät zurück." % [where, "4L und Mittelsperre, dann ruhig durchziehen." if t.kind == "sand" else "Ohne 4L und beide Sperren gräbst du dich ein."]
+			q.entities = [{"id": "gps", "kind": "balloon", "pos": t.pos, "yaw": rng.randf() * TAU, "label": "Messgerät"}]
+			q.steps = [_grab(t, "gps", "Messgerät"), _drop(a, "Messgerät abgeben", "Messgerät %s zurückbringen" % WorldGen.to(a))]
+			q.reward = _pay(_km(a.pos, t.pos) * 2.0, 60 + 40 * q.level)
+			q.thanks = "Die Messwerte sind unversehrt. Endlich eine Vorhersage für den Regen."
+			Stars.grade(q, "winch")
+		3:
+			var pts: Array = []
+			var here: Vector3 = a.pos
+			for k: String in ["sand", "hill", "mud"]:
+				var t := _trial(here, k, 1)
+				if t.is_empty():
+					t = _trial(here, k)
+				if t.is_empty():
+					return null
+				var p: Vector3 = t.top if k == "hill" else t.pos
+				pts.append(p)
+				here = p
+			q.level = 2
+			q.title = "Vermessung im Gelände"
+			q.text = "Drei Messpunkte: im Tiefsand, oben am Steilhang und im Morast. Die Reihenfolge bestimmst du, plane den Weg gut."
+			q.steps = [{"t": "tour", "pts": pts, "done": [], "r": 6.0, "dur": 2.0, "prompt": "Punkt vermessen", "text": "Drei Punkte vermessen, Reihenfolge frei"}]
+			q.reward = _pay(_km(a.pos, pts[0]) + _km(pts[0], pts[1]) + _km(pts[1], pts[2]), 130)
+			q.thanks = "Die neue Karte wird die genaueste weit und breit."
+			Stars.grade(q, "time")
+		5:
+			var t := _trial(a.pos, "mud")
+			if t.is_empty():
+				return null
+			q.level = 2
+			q.title = "Safaribus steckt fest"
+			q.text = "Ein vollbesetzter Bus steckt im Morast. Er ist schwer: Stell dich auf festen Boden, halte Abstand und zieh gerade heraus."
+			q.entities = _mud_people(t, "bus", "Reiseleitung")
+			q.entities[0]["label"] = "Safaribus"
+			q.steps = [
+				{"t": "search", "pos": _around(t.pos, 150.0), "area": 150.0, "real": t.pos, "r": 50.0, "text": "Safaribus im markierten Gebiet suchen"},
+				{"t": "pull", "ent": "obj", "dist": float(t.r) * 0.7, "text": "Bus mit der Winde {winch} herausziehen. Rutschst du selbst, setz auf festen Boden zurück"},
+				{"t": "act", "ent": "who", "r": 16.0, "prompt": "Mit der Reiseleitung sprechen", "text": "Nachsehen, ob es allen gut geht", "do": []},
+			]
+			q.reward = _pay(_km(a.pos, t.pos), 150)
+			q.thanks = "Der Bus rollt wieder, die Gäste klatschen."
+			Stars.grade(q, "car")
+		_:
+			var h := _trial(a.pos, "hill", 2)
+			if h.is_empty():
+				h = _trial(a.pos, "hill")
+			if h.is_empty():
+				return null
+			var m := _trial(h.pos, "mud", 2)
+			if m.is_empty():
+				m = _trial(h.pos, "mud")
+			var b := _trial(m.pos, "mud", 0, [m.id]) if not m.is_empty() else {}
+			if b.is_empty():
+				return null
+			q.level = 3
+			q.rep = 16
+			q.title = "Expedition ins Hinterland"
+			q.text = "Alles auf einmal: Funkgerät auf den Steilhang, ein Messgerät aus dem Morast, und ein Forschungswagen steckt fest. Volltanken lohnt sich."
+			q.entities = [_mast(h), {"id": "gps", "kind": "balloon", "pos": m.pos, "yaw": 0.0, "label": "Messgerät"}] + _mud_people(b, "stuck", "Forscherteam")
+			q.steps = [_load(a, "Funkgerät einladen", "Funkgerät %s einladen" % WorldGen.in_yard(a), part)] + _up_down(h) + [
+				_grab(m, "gps", "Messgerät"),
+				{"t": "pull", "ent": "obj", "dist": float(b.r) * 0.7, "text": "Forschungswagen mit der Winde {winch} aus dem Morast ziehen"},
+				_drop(a, "Messgerät abgeben", "Messgerät %s zurückbringen" % WorldGen.to(a)),
+			]
+			q.reward = _pay(_km(a.pos, h.pos) + _km(h.pos, m.pos) + _km(m.pos, b.pos) + _km(b.pos, a.pos), 320)
+			q.thanks = "Das schafft sonst niemand. Dein Name steht jetzt im Expeditionsbuch."
+			Stars.grade(q, "time")
+	return q
+
+
+func _mast(t: Dictionary) -> Dictionary:
+	var up := (t.top as Vector3) - (t.foot as Vector3)
+	up.y = 0.0
+	var p := (t.top as Vector3) + up.normalized() * 5.0
+	return {"id": "mast", "kind": "mast", "pos": w.ground(p.x, p.z), "yaw": 0.0, "label": "Funkmast"}
+
+
+func _up_down(t: Dictionary) -> Array:
+	return [
+		{"t": "act", "pos": t.top, "r": 8.0, "dur": 2.5, "prompt": "Funkmast reparieren", "text": "Den Hang hinauf zum Funkmast: 4L {drive_mode}, beide Sperren {locks}, wenig Gas", "do": [["unload"]]},
+		{"t": "skill", "pos": t.foot, "r": 9.0, "text": "Heil wieder hinunter: 4L eingelegt lassen, Fuß vom Gas, der Motor bremst"},
+	]
+
+
+func _grab(t: Dictionary, id: String, n: String) -> Dictionary:
+	return {"t": "act", "pos": t.pos, "r": 6.0, "dur": 1.5, "prompt": "%s einladen" % n, "text": "Mitten in den %s fahren und das %s bergen" % [Trials.NAMES[t.kind], n],
+		"do": [["remove", id], ["load", {"name": n, "model": "crate", "mass": 40.0, "limit": 3.4, "q": 1.0, "people": false}]]}
+
+
+const LESSONS := [
+	["Steilhang", "4L, Sperren und Motorbremse: hinauf mit wenig Gas, hinunter fast ohne Bremse."],
+	["Sperren im Morast", "Warum ein Rad durchdreht und wie die Sperren den anderen wieder Kraft geben."],
+	["Selbst befreien", "Festgefahren? Die Winde zieht dich an jedem Baum oder rot-weißen Pfosten heraus."],
+	["Lasten ziehen", "Ein Auto aus dem Morast holen, ohne selbst hineinzurutschen."],
+]
+
+
+## Freiwillige Übungen an echten Schlüsselstellen nahe der Werkstatt, ohne Sterne
+func _school(a: Dictionary, n: int) -> Quest:
+	near = true
+	var t := _trial(a.pos, ["hill", "mud", "mud", "mud"][n], 1)
+	if t.is_empty():
+		t = _trial(a.pos, ["hill", "mud", "mud", "mud"][n])
+	near = false
+	if t.is_empty():
+		return null
+	var q := Quest.new()
+	q.kind = "school"
+	q.rep = 2
+	q.reward = 40
+	q.title = "Fahrschule: %s" % LESSONS[n][0]
+	q.text = LESSONS[n][1]
+	q.thanks = "Übung geschafft. Du kannst sie in der Werkstatt jederzeit wiederholen."
+	# Anfahrt von der Werkstatt her, gegenüber geht es wieder hinaus
+	var d := (a.pos as Vector3) - (t.pos as Vector3)
+	d.y = 0.0
+	d = d.normalized()
+	var r := float(t.r)
+	var here := w.ground(t.pos.x + d.x * (r + 5.0), t.pos.z + d.z * (r + 5.0))
+	var over := w.ground(t.pos.x - d.x * (r + 4.0), t.pos.z - d.z * (r + 4.0))
+	var ready := "4L einlegen {drive_mode} und beide Sperren schließen {locks}, zweimal drücken"
+	match n:
+		0:
+			q.steps = [
+				{"t": "skill", "pos": t.foot, "r": 9.0, "text": "Zum Fuß des Steilhangs fahren (rot-weiße Pfosten)"},
+				{"t": "skill", "pos": t.foot, "r": 30.0, "mode": 2, "lock": 2, "text": ready + ". 4L geht nur fast im Stand"},
+				{"t": "skill", "pos": t.top, "r": 8.0, "text": "Mit wenig Gas gerade hinauf. Drehen die Räder durch, geh vom Gas"},
+				{"t": "skill", "pos": t.foot, "r": 10.0, "mode": 2, "text": "Wenden und hinunter: 4L bleibt drin, Fuß vom Gas, der Motor bremst"},
+			]
+		1:
+			q.steps = [
+				{"t": "skill", "pos": here, "r": 8.0, "text": "Zum Rand des Morasts fahren (rot-weiße Pfosten)"},
+				{"t": "skill", "pos": here, "r": 30.0, "mode": 2, "lock": 2, "text": ready + ". Offen bekommt das Rad mit dem wenigsten Halt die Kraft"},
+				{"t": "skill", "pos": over, "r": 8.0, "text": "Mit wenig, gleichmäßigem Gas hindurch auf die andere Seite. Vollgas gräbt dich ein"},
+				{"t": "skill", "pos": over, "r": 60.0, "lock": 0, "text": "Auf festem Boden Sperren wieder öffnen {locks}, sonst lenkt der Wagen schwer"},
+			]
+		2:
+			q.steps = [
+				{"t": "skill", "pos": t.pos, "r": 6.0, "text": "Mitten in den Morast fahren und dort anhalten", "slow": 4.0},
+				{"t": "skill", "pos": t.pos, "r": 40.0, "hook": true, "text": "Seil an einen rot-weißen Pfosten vor dem Wagen hängen {winch}"},
+				{"t": "skill", "pos": t.pos, "far": r - 0.5, "text": "Einziehen {reel_in} und ein wenig Gas dazu, bis der Wagen draußen ist"},
+				{"t": "skill", "pos": t.pos, "r": 80.0, "hook": false, "text": "Haken lösen {winch}"},
+			]
+		_:
+			q.entities = _mud_people(t, "stuck", "Fahrlehrer")
+			q.steps = [
+				{"t": "skill", "pos": here, "r": 14.0, "text": "Zum Morast fahren und auf festem Boden davor anhalten", "slow": 4.0},
+				{"t": "skill", "pos": t.pos, "r": 60.0, "tow": true, "text": "Nase zum Auto drehen und das Seil anhängen {winch}"},
+				{"t": "pull", "ent": "obj", "dist": r * 0.7, "text": "Einziehen {reel_in}. Handbremse {handbrake} halten, damit nicht du hineingezogen wirst"},
+			]
+	return q
+
+
 func _delivery(a: Dictionary, v: int) -> Quest:
 	var b := _other(a)
 	var km := _km(a.pos, b.pos)
@@ -229,7 +438,7 @@ func _winch(a: Dictionary, v: int) -> Quest:
 		q.entities = _mud_people(m, "stuck", n)
 		q.steps = [
 			{"t": "search", "pos": _around(m.pos, 150.0), "area": 150.0, "real": m.pos, "r": 45.0, "text": "%s im markierten Gebiet suchen, das Auto steckt in einem Schlammloch" % n},
-			{"t": "pull", "ent": "obj", "dist": float(m.r) + 5.0, "text": "Auto mit der Winde aus dem Schlamm ziehen"},
+			{"t": "pull", "ent": "obj", "dist": float(m.r) * 0.85, "text": "Auto mit der Winde aus dem Schlamm ziehen"},
 			{"t": "act", "ent": "who", "r": 14.0, "prompt": "Mit %s sprechen" % n, "text": "Nachsehen, ob es %s gut geht" % n, "do": []},
 		]
 		q.reward = _pay(_km(a.pos, m.pos), 100)
@@ -462,6 +671,11 @@ func _breakdown(a: Dictionary, v: int) -> Quest:
 	if s.is_empty():
 		return null
 	var n := _name()
+	# Manche bleiben im Tiefsand liegen, dorthin kommt man nur mit 4L
+	if v < 0 and rng.randf() < 0.3:
+		var t := _trial(a.pos, "sand")
+		if not t.is_empty():
+			s = {"pos": t.pos}
 	var part: Array = [
 		["Ersatzrad", "tire", "Reifen geplatzt", "Rad wechseln"],
 		["Benzinkanister", "canister", "Tank leer", "Kanister einfüllen"],
@@ -516,7 +730,7 @@ func _animal(a: Dictionary, v: int) -> Quest:
 			q.entities[1]["role"] = "ranger"
 			q.steps = [
 				{"t": "search", "pos": _around(m.pos, 150.0), "area": 150.0, "real": m.pos, "r": 45.0, "text": "Elefantenkalb im markierten Gebiet suchen"},
-				{"t": "pull", "ent": "obj", "dist": float(m.r) + 3.0, "text": "Kalb langsam mit der Winde herausziehen"},
+				{"t": "pull", "ent": "obj", "dist": float(m.r) * 0.85, "text": "Kalb langsam mit der Winde herausziehen"},
 				{"t": "act", "ent": "obj", "r": 14.0, "dur": 2.0, "prompt": "Gurt lösen", "text": "Beim Kalb anhalten und den Gurt lösen", "do": []},
 			]
 			q.reward = _pay(_km(a.pos, m.pos), 110)

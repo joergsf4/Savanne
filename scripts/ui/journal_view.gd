@@ -28,7 +28,7 @@ func setup() -> void:
 	var t := UiKit.label("Tagebuch", 34, UiKit.ACCENT)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
-	var sum := UiKit.label("Tag %d     %d erledigt     Ansehen %d     %d Münzen" % [Game.day, Game.done_count, Game.rep, Game.money], 18)
+	var sum := UiKit.label("Tag %d     %d erledigt     %d Sterne     Ansehen %d     %d Münzen" % [Game.day, Game.done_count, Stars.total(), Game.rep, Game.money], 18)
 	sum.autowrap_mode = TextServer.AUTOWRAP_OFF
 	head.add_child(sum)
 	if Game.touch:
@@ -156,9 +156,12 @@ func _show(e: Dictionary) -> void:
 
 
 func _live(q: Quest, running: bool) -> void:
+	if not q.bonus.is_empty():
+		_page.add_child(UiKit.label("Schwierigkeit: %s" % Stars.LEVELS[q.level], 18))
+		_star(running and not Stars.still(q), "Bonusstern: " + Stars.text(q))
 	_page.add_child(UiKit.label("Aufgaben", 20))
 	for i in q.steps.size():
-		_task(Game.quests.step_text(q) if running and i == q.idx else str(q.steps[i].text), "done" if running and i < q.idx else ("active" if running and i == q.idx else "open"))
+		_task(Game.quests.step_text(q) if running and i == q.idx else Quest.say(q.steps[i].text), "done" if running and i < q.idx else ("active" if running and i == q.idx else "open"))
 	if running:
 		var p := Game.quests.target_pos(q)
 		if p != Vector3.INF:
@@ -214,7 +217,22 @@ func _past(e: Dictionary) -> void:
 		_page.add_child(UiKit.label("Lohn: %d von %d Münzen" % [e.pay, e.reward], 18))
 		if float(e.quality) < 0.995:
 			_page.add_child(UiKit.label("Zustand bei der Ankunft: %d %%" % int(float(e.quality) * 100.0), 18))
+		for s: Array in e.get("stars", []):
+			_star(not s[0], s[1])
 		_page.add_child(UiKit.label("„%s“" % e.thanks, 18, UiKit.ACCENT))
+
+
+func _star(lost: bool, text: String) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var m := Control.new()
+	m.custom_minimum_size = Vector2(24, 24)
+	m.draw.connect(func() -> void: UiKit.draw_star(m, Vector2(12, 14), 10.0, not lost))
+	h.add_child(m)
+	var l := UiKit.label(text, 18, UiKit.INK if not lost else Color(UiKit.INK, 0.55))
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	_page.add_child(h)
 
 
 func _task(text: String, st: String) -> void:

@@ -35,7 +35,7 @@ func run() -> void:
 	for k in QuestFactory.KINDS:
 		if a.size() > 1 and not k in a[1].split(","):
 			continue
-		for v in ({"delivery": 5, "trailer": 5, "medicine": 4, "search": 1, "passenger": 2} as Dictionary).get(k, 3):
+		for v in ({"delivery": 5, "trailer": 5, "medicine": 4, "search": 1, "passenger": 2, "offroad": 8} as Dictionary).get(k, 3):
 			var q := qm.factory.make(k, base, v)
 			if q == null:
 				runner.check(false, "%s/%d lässt sich nicht erzeugen" % [k, v])
@@ -89,9 +89,321 @@ func run() -> void:
 		await _combo(base)
 	if (a.size() < 2 or "scheu" in a[1]):
 		await _shy(base)
+	if (a.size() < 2 or "schule" in a[1]):
+		await _lessons()
+	if (a.size() < 2 or "stellen" in a[1]):
+		await _spots(a[1])
+	if (a.size() < 2 or "wendung" in a[1]):
+		await _twists(base)
+	if (a.size() < 2 or "sterne" in a[1]):
+		await _stars(base)
 	if (a.size() < 2 or "gebiet" in a[1]):
 		await _areas(base)
 	Game.playing = false
+
+
+## Fährt wirklich hin: Tempo und Gas begrenzt. Liefert, ob das Ziel erreicht wurde.
+func drive_to(p: Vector3, near: float, kmh: float, gas: float, secs: float, brake := true) -> bool:
+	var t := main.truck
+	t.in_hand = 0.0
+	for i in int(120 * secs):
+		t.in_steer = steer_to(Vector2(p.x, p.z))
+		var v := t.forward_speed() * 3.6
+		t.in_gas = clampf((kmh - v) * 0.15, 0.0, gas) if kmh > 0.0 else 0.0
+		t.in_brake = 0.4 if brake and v > kmh + 3.0 else 0.0
+		await tick()
+		if WorldGen.flat_dist(t.global_position, p) < near:
+			t.in_gas = 0.0
+			return true
+	t.in_gas = 0.0
+	return false
+
+
+func gear_up(mode: int, lock: int) -> void:
+	main.truck.dt_train.mode = mode as Drivetrain.Mode
+	main.truck.dt_train.lock = lock
+
+
+## Alle vier Übungen mit echter Fahrt, nur die Anreise wird übersprungen
+func _lessons() -> void:
+	var qm := Game.quests
+	var t := main.truck
+	var garage := main.world.place_of_kind("garage")
+	for n in 4:
+		gear_up(1, 0)
+		var q := qm.factory.make("school", garage, n)
+		runner.check(q != null and qm.why_not(q) == "" and q.bonus.is_empty(), "Übung %d: %s" % [n + 1, q.title])
+		var m0 := Game.money
+		qm.start(q)
+		var log := PackedStringArray()
+		while q in qm.running and log.size() < 8:
+			var s := q.step()
+			var i := q.idx
+			var p: Vector3 = s.get("pos", Vector3.ZERO)
+			if s.t == "pull":
+				await tick(30)
+				t.in_hand = 1.0
+				t.winch.in_reel = 1.0
+				for k in 120 * 60:
+					await tick()
+					if q.step() != s:
+						break
+				t.winch.in_reel = 0.0
+				t.winch.detach()
+			elif s.get("tow", false):
+				var o := qm.ent_pos("obj", q)
+				var d := o - t.global_position
+				await put(t.global_position, atan2(-d.x, -d.z))
+				var c := t.winch.find_candidate()
+				runner.check(not c.is_empty() and c.body != null, "Haken findet das Auto (%s)" % c.get("name", "nichts"))
+				t.winch.attach(c)
+				await tick(10)
+			elif s.has("hook") and s.hook:
+				t.winch.attach(t.winch.find_candidate())
+				await tick(10)
+			elif s.has("hook"):
+				t.winch.detach()
+				await tick(10)
+			elif s.has("far"):
+				t.in_hand = 0.0
+				t.winch.in_reel = 1.0
+				for k in 120 * 60:
+					t.in_gas = 0.25
+					await tick()
+					if q.step() != s:
+						break
+				t.winch.in_reel = 0.0
+				t.in_gas = 0.0
+			elif i == 0:
+				var up := (q.steps[2].pos as Vector3) - p if n < 2 else -Vector3(p.x - garage.pos.x, 0, p.z - garage.pos.z)
+				if n == 2:
+					up = Vector3(0, 0, -1)
+				if n == 3:
+					up = qm.ent_pos("obj", q) - p
+				await put(p, atan2(-up.x, -up.z))
+			elif s.has("lock") and (s.has("mode") or int(s.lock) == 0):
+				runner.check(qm.prompt != "", "Hinweis: %s" % qm.prompt)
+				gear_up(2 if s.has("mode") else t.dt_train.mode, int(s.lock))
+				await tick(10)
+			elif n == 0 and i == 3:
+				var d := p - t.global_position
+				await put(t.global_position, atan2(-d.x, -d.z))
+				await drive_to(p, 4.0, 5.0, 0.2, 40.0, false)
+			else:
+				await drive_to(p, 4.0, 9.0, 0.5, 40.0)
+			log.append("%s%s" % [s.t, "" if q.idx > i or not q in qm.running else " HÄNGT (%s)" % s.text])
+			if q in qm.running and q.idx == i:
+				break
+		runner.check(not q in qm.running and Game.money == m0 + 40, "Übung %d geschafft: %s" % [n + 1, ", ".join(log)])
+		if q in qm.running:
+			qm.abandon(q)
+		for x in get_tree().get_nodes_in_group("leftover"):
+			x.queue_free()
+		await tick(3)
+	var again := qm.factory.make("school", garage, 0)
+	var m1 := Game.money
+	qm.start(again)
+	qm._finish(again)
+	runner.check(Game.money == m1 and Stars.total() == 0, "Wiederholen geht, bringt aber kein Geld")
+	gear_up(1, 0)
+
+
+## Echte Schlüsselstellen: falsche Technik bleibt hängen, richtige kommt durch, die Winde hilft immer
+func _spots(part: String) -> void:
+	var t := main.truck
+	var coach: Coach = main.hud.find_children("*", "Coach", true, false)[0]
+	for kind: String in ["mud", "sand", "hill"]:
+		if "_" in part and not kind in part:
+			continue
+		var bad := 0
+		var good := 0
+		var out := 0
+		var n := 0
+		var tips := {}
+		for tr in main.world.trials.filter(func(x: Dictionary) -> bool: return x.kind == kind).slice(0, 5):
+			n += 1
+			var r: float = tr.r
+			var dir: Vector3
+			var from: Vector3
+			var to: Vector3
+			if kind == "hill":
+				from = tr.foot
+				to = tr.top
+			else:
+				# Die flachste Durchfahrt nehmen
+				var best := INF
+				for i in 6:
+					var d := Vector3(cos(PI * i / 6.0), 0, sin(PI * i / 6.0))
+					var h := absf(main.world.height_at(tr.pos.x + d.x * r, tr.pos.z + d.z * r) - main.world.height_at(tr.pos.x - d.x * r, tr.pos.z - d.z * r))
+					if h < best:
+						best = h
+						from = tr.pos - d * (r + 2.0)
+						to = tr.pos + d * (r + 2.0)
+			dir = to - from
+			var yaw := atan2(-dir.x, -dir.z)
+			for good_way: bool in [false, true]:
+				gear_up(2 if good_way else 1, 2 if good_way else 0)
+				await put(from, yaw)
+				coach.last = ""
+				var ok := false
+				t.in_hand = 0.0
+				for i in 120 * 34:
+					t.in_steer = steer_to(Vector2(to.x, to.z))
+					t.in_gas = (clampf((9.0 - t.forward_speed() * 3.6) * 0.15, 0.0, 0.5) if good_way else 0.9)
+					coach.watch(1.0 / 120.0)
+					coach._quiet -= 1.0 / 120.0
+					await tick()
+					if WorldGen.flat_dist(t.global_position, to) < 4.5:
+						ok = true
+						break
+					if not good_way and i > 120 * 9 and t.speed_kmh() < 1.0 and coach.last != "":
+						break
+				print("      %s %d r %.0f %s: %s, noch %.0f m, Tiefe %.1f, Neigung %.0f/%.0f Grad, eingegraben %.1f, %s" % [kind, tr.id, r, "richtig" if good_way else "falsch", "durch" if ok else "hängt", WorldGen.flat_dist(t.global_position, to), tr.depth, rad_to_deg(asin(-t.global_basis.z.y)), rad_to_deg(asin(t.global_basis.x.y)), t.wheels[2].dug, coach.last])
+				if good_way:
+					good += 1 if ok else 0
+				else:
+					bad += 1 if ok else 0
+					tips[coach.last] = true
+			if kind != "hill":
+				# Mitten hinein, Heckantrieb, irgendeine Richtung: Mit Seil und etwas Gas wieder heraus
+				gear_up(1, 0)
+				await put(tr.pos, float(n) * 1.7)
+				t.in_hand = 0.0
+				var c := t.winch.find_candidate()
+				if not c.is_empty():
+					t.winch.attach(c)
+					t.winch.in_reel = 1.0
+					for i in 120 * 45:
+						t.in_gas = 0.3
+						await tick()
+						if WorldGen.flat_dist(t.global_position, tr.pos) > r * 0.85:
+							out += 1
+							break
+					print("      Winde %d: %.0f von %.0f m, Zug %.0f, Seil %.1f" % [tr.id, WorldGen.flat_dist(t.global_position, tr.pos), r * 0.85, t.winch.tension, t.winch.length])
+					t.winch.in_reel = 0.0
+					t.winch.detach()
+		print("      ", tips.keys())
+		runner.check(good >= n - 1, "%s: mit 4L, Sperren und wenig Gas %d von %d" % [Trials.NAMES[kind], good, n])
+		runner.check(bad <= n / 2, "%s: mit offenen Sperren und Vollgas nur %d von %d" % [Trials.NAMES[kind], bad, n])
+		if kind != "hill":
+			runner.check(out == n, "%s: Winde befreit %d von %d" % [Trials.NAMES[kind], out, n])
+	gear_up(1, 0)
+
+
+func _twists(base: Dictionary) -> void:
+	var qm := Game.quests
+	Game.done_count = 6
+	qm.salts["intro"] = 3
+	for k: String in ["log", "help", "cattle", "change"]:
+		var q: Quest
+		for v in 5:
+			# ein Ziel, das weit genug weg ist
+			qm.factory.dest = main.world.places[-1 - v]
+			q = qm.factory.make("delivery", base, 0)
+			if WorldGen.flat_dist(main.world.places[-1 - v].pos, base.pos) > 900.0 and main.world.places[-1 - v].id != base.id:
+				break
+		qm.factory.dest = {}
+		qm.start(q)
+		q.twist = {}
+		Twists.plan(q, k)
+		await _solve(q)
+		q.twist["t"] = 100.0
+		await tick(10)
+		var m0 := Game.money
+		if k == "change":
+			var was := q.title
+			var goal := qm.target_pos(q)
+			runner.check(qm.radio != null, "Funk: %s" % (qm.radio.text if qm.radio != null else "nichts"))
+			press("interact")
+			await tick(4)
+			press("interact", false)
+			await tick(4)
+			runner.check(qm.target_pos(q) != goal and q.title != was, "Neues Ziel: %s -> %s, %d Münzen" % [was, q.title, q.reward])
+			var d := Quest.from_dict(q.to_dict())
+			runner.check(d.title == q.title and d.reward == q.reward, "Planänderung bleibt gespeichert")
+		else:
+			runner.check(int(q.twist.state) == 1 and q.nodes.has("tw"), "Wendung %s steht an der Piste" % k)
+			var p := qm.ent_pos("tw", q)
+			runner.check(main.world.road_dist(p.x, p.z) < 14.0 and WorldGen.flat_dist(p, main.truck.global_position) > 120.0, "%.0f m voraus" % WorldGen.flat_dist(p, main.truck.global_position))
+			await _reload()
+			q = qm.active
+			runner.check(int(q.twist.state) == 1 and q.nodes.has("tw"), "Übersteht Speichern und Laden")
+			if k == "help":
+				await put(p + Vector3(6, 0, 4))
+				press("interact")
+				await tick(120 * 4)
+				press("interact", false)
+				runner.check(Game.money == m0 + Twists.HELP_PAY and int(q.twist.state) == 2 and q.idx == 1, "Starthilfe bezahlt, der Auftrag läuft weiter")
+			elif k == "log":
+				var o := q.nodes["tw"] as RigidBody3D
+				var side := o.global_basis.x * 9.0
+				o.global_position += side
+				await tick(10)
+				runner.check(Game.money == m0 + Twists.LOG_PAY, "Piste geräumt und bezahlt")
+			else:
+				await put(p + Vector3(20, 0, 0))
+				await put(p + Vector3(150, 0, 0))
+				await tick(10)
+				runner.check(int(q.twist.state) == 2, "Rinder hinter uns")
+		m0 = Game.money
+		await _solve(q)
+		runner.check(not q in qm.running and Game.money > m0, "Auftrag danach abgeschlossen")
+		if q in qm.running:
+			qm.abandon(q)
+		for x in get_tree().get_nodes_in_group("leftover"):
+			x.queue_free()
+		await tick(3)
+
+
+func _stars(base: Dictionary) -> void:
+	var qm := Game.quests
+	Game.journal.clear()
+	qm.salts.erase("stars")
+	Game.journal.append({"state": "done"})
+	Game.journal.append({"state": "aborted"})
+	runner.check(Stars.total() == 1, "Alte Spielstände: ein Stern je erledigtem Auftrag")
+	Game.journal.clear()
+	var none := PackedStringArray()
+	for k in QuestFactory.KINDS:
+		for v in 3:
+			var q := qm.factory.make(k, base, v)
+			if q != null and (Stars.text(q) == "" or q.level < 1):
+				none.append(k)
+	runner.check(none.is_empty(), "Jeder Auftrag hat ein Bonusziel %s" % none)
+	# Drei Sterne, dann mit verpasster Zeit und Schaden nur einer
+	for good: bool in [true, false]:
+		qm.salts["stars"] = 0
+		var q := qm.factory.make("breakdown", base, 0)
+		Stars.grade(q, "time")
+		q.reward = 100
+		var m0 := Game.money
+		qm.start(q)
+		var limit := float(q.bonus.v)
+		if not good:
+			q.run["t"] = limit + 1.0
+			q.run["hurt"] = 30.0
+		q.set_meta("q", 1.0)
+		qm._finish(q)
+		runner.check(Stars.total() == (3 if good else 1) and Game.money - m0 == (120 if good else 100), "%d Sterne, Lohn %d (Zielzeit %s)" % [Stars.total(), Game.money - m0, Stars.clock(limit)])
+	var tiers := {}
+	for n: int in [0, 5, 12, 25]:
+		qm.salts["stars"] = n
+		qm.factory.tier = Stars.tier()
+		var top := 0
+		for i in 60:
+			var q := qm.factory.make("offroad", base)
+			top = maxi(top, q.level if q != null else 0)
+			tiers[n] = top
+	runner.check(tiers[0] <= 2 and tiers[12] == 3, "Schwere Aufträge erst mit Sternen: %s" % tiers)
+	# Vermessung: Punkte in freier Reihenfolge, zuerst der letzte
+	var q := qm.factory.make("offroad", base, 3)
+	qm.start(q)
+	await put(q.step().pts[2])
+	await tick(420)
+	runner.check(q.step().done == [2], "Dritter Punkt zuerst vermessen %s" % [q.step().get("done")])
+	await _reload()
+	runner.check(qm.active.step().done == [2] and qm.active.bonus == q.bonus, "Fortschritt bleibt gespeichert")
+	qm.abandon()
 
 
 ## Was gesucht werden muss, liegt im Gebiet, aber nie dort, wo Karte und Kompass hinzeigen
@@ -473,6 +785,12 @@ func _solve(q: Quest) -> void:
 			await tick(int(120 * (float(s.get("dur", 0.0)) + 0.4)))
 			press("interact", false)
 			await tick(5)
+		"skill":
+			await put(s.pos)
+			await tick(10)
+		"tour":
+			await put(qm.target_pos(q))
+			await tick(400)
 		"shoot":
 			# Wie ein Spieler: Tempo nach Anzeige, bis der Wagen nah genug steht
 			var h := qm._herd(s.herd)
@@ -582,6 +900,7 @@ func _pull(q: Quest, s: Dictionary) -> void:
 		await tick()
 		if q.step() != s:
 			break
+	print("      Zug: Ziel %.1f m bewegt, Wagen %.1f m gerutscht" % [WorldGen.flat_dist(o, qm.ent_pos(s.ent)) if qm.nodes.has(s.ent) else -1.0, WorldGen.flat_dist(from, t.global_position)])
 	t.winch.in_reel = 0.0
 	t.winch.detach()
 

@@ -424,7 +424,7 @@ func _tourists(seed0: int) -> void:
 
 
 ## Safaribus mit Zebrastreifen und Klappdach
-func _van(k: MeshKit) -> void:
+static func _van(k: MeshKit) -> void:
 	var cream := Color(0.95, 0.92, 0.84)
 	var dark := Color(0.16, 0.15, 0.15)
 	k.bevel(Vector3(0, .80, 0), Vector3(1.90, .80, 4.60), .08, cream)
@@ -450,7 +450,7 @@ func _van(k: MeshKit) -> void:
 
 
 ## Anbauten, die erst aus der Nähe auffallen
-func _van_fine(k: MeshKit) -> void:
+static func _van_fine(k: MeshKit) -> void:
 	var dark := Color(0.16, 0.15, 0.15)
 	var steel := Models.STEEL
 	for sx: float in [-1.0, 1.0]:

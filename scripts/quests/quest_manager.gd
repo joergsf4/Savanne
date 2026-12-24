@@ -63,7 +63,8 @@ func offers_for(place: Dictionary) -> Array[Quest]:
 	var night: bool = place.kind == "village" and (Game.clock > 17.0 or Game.clock < 4.0) and int(salts.get("night", 0)) != _evening()
 	var on := running.map(func(q: Quest) -> String: return q.kind + q.title)
 	var gone := _taken(place.id, salt)
-	var key := [Game.day, salt, n, pr, night, on, gone.duplicate()]
+	factory.tier = Stars.tier()
+	var key := [Game.day, salt, n, factory.tier, pr, night, on, gone.duplicate()]
 	var c: Array = _cache.get(place.id, [])
 	if not c.is_empty() and c[0] == key:
 		return c[1]
@@ -292,6 +293,7 @@ func start(q: Quest) -> void:
 	_lost = 0.0
 	for e: Dictionary in q.entities:
 		_spawn(q, e)
+	Twists.plan(q)
 	started.emit(q)
 	Game.sfx("accept")
 
@@ -308,9 +310,9 @@ func abandon(q: Quest = null) -> void:
 
 ## Eintrag fürs Tagebuch
 func _log(q: Quest, state: String, pay: int, quality: float) -> void:
-	var tasks: Array = q.steps.map(func(s: Dictionary) -> String: return s.text)
+	var tasks: Array = q.steps.map(func(s: Dictionary) -> String: return Quest.say(s.text))
 	Game.journal.append({"state": state, "kind": q.kind, "title": q.title, "text": q.text, "place": world.places[q.place].name, "tasks": tasks, "idx": q.idx,
-		"reward": q.reward, "pay": pay, "quality": quality, "thanks": q.thanks, "day": Game.day, "clock": Game.clock})
+		"reward": q.reward, "pay": pay, "quality": quality, "thanks": q.thanks, "day": Game.day, "clock": Game.clock, "stars": q.get_meta("stars", [])})
 	if Game.journal.size() > 200:
 		Game.journal.pop_front()
 
@@ -416,11 +418,25 @@ func target_pos(q: Quest = null) -> Vector3:
 	var s := q.step()
 	if s.is_empty():
 		return Vector3.INF
+	if s.t == "tour":
+		return s.pts[_next_stop(s)]
 	if s.t in ["photo", "shoot"]:
 		return _herd(s.herd).center()
 	if s.t == "herd":
 		return s.pos
 	return ent_pos(s.ent, q) if s.has("ent") else s.pos
+
+
+## Nächster offener Punkt einer Runde in freier Reihenfolge
+func _next_stop(s: Dictionary) -> int:
+	var best := 0
+	var bd := INF
+	for i in (s.pts as Array).size():
+		var d := WorldGen.flat_dist(s.pts[i], Game.truck.global_position)
+		if not i in s.done and d < bd:
+			bd = d
+			best = i
+	return best
 
 
 ## Suchgebiet des laufenden Schritts: Radius um step().pos, 0 = der Ort ist bekannt
@@ -445,7 +461,10 @@ func inside(q: Quest) -> bool:
 
 func step_text(q: Quest) -> String:
 	var s := q.step()
-	return str(s.look if area_of(q) > 0.0 and s.has("look") else s.get("text", ""))
+	var t := str(s.look if area_of(q) > 0.0 and s.has("look") else s.get("text", ""))
+	if s.get("t", "") == "tour":
+		t += " (%d von %d)" % [(s.done as Array).size(), (s.pts as Array).size()]
+	return Quest.say(t)
 
 
 ## Wer lange vergeblich im Gebiet sucht, bekommt ein kleineres
@@ -498,8 +517,10 @@ func do_task(q: Quest = null) -> bool:
 ## Zeigt die Stelle in der Landschaft, solange dort etwas zu tun ist.
 func _show_mark(q: Quest) -> void:
 	var s := q.step()
-	var on: bool = s.get("t", "") == "act"
+	var on: bool = s.get("t", "") in ["act", "skill", "tour"]
 	var key := str(q.idx) if on else ""
+	if s.get("t", "") == "tour":
+		key += "/%d" % _next_stop(s)
 	if key != q.mark_key:
 		q.mark_key = key
 		if q.mark != null:
@@ -568,6 +589,8 @@ func _process(dt: float) -> void:
 		_speaker = null
 		_radio(dt)
 		return
+	if radio != null:
+		_answer(dt)
 	if Input.is_action_just_pressed("next_goal"):
 		next_goal()
 	Game.truck.rush = rush()
@@ -590,7 +613,10 @@ func _process(dt: float) -> void:
 		_wear(q, dt)
 		q.prompt = ""
 		q.action = ""
+		Stars.watch(q, dt, running.size() > 1)
 		_step(q, dt)
+		if q in running:
+			Twists.step(self, q, dt)
 		if q.prompt != "" and (say == null or say.action == "" and q.action != ""):
 			say = q
 	_speaker = say if say in running else null
@@ -600,15 +626,22 @@ func _process(dt: float) -> void:
 		prompt_action = say.action
 
 
+func _answer(dt: float) -> void:
+	radio_t -= dt
+	if radio_t <= 0.0 or Input.is_action_just_pressed("decline"):
+		radio = null
+	elif Input.is_action_just_pressed("interact"):
+		var r := radio
+		radio = null
+		if r.extra == "change":
+			Twists.change(self, r)
+		else:
+			start(r)
+
+
 func _radio(dt: float) -> void:
 	if radio != null:
-		radio_t -= dt
-		if radio_t <= 0.0:
-			radio = null
-		elif Input.is_action_just_pressed("interact"):
-			start(radio)
-		elif Input.is_action_just_pressed("decline"):
-			radio = null
+		_answer(dt)
 		return
 	_next_radio -= dt
 	if _next_radio <= 0.0:
@@ -699,6 +732,26 @@ func _step(q: Quest, dt: float) -> void:
 				_advance(q)
 				if float(s.area) > 0.0:
 					Game.toast("Gefunden! Jetzt ganz langsam" if q != null and q.step().get("t", "") == "calm" else "Gefunden!")
+		"skill":
+			_skill(q, s, d)
+		"tour":
+			if d > float(s.r):
+				q.hold = 0.0
+			elif t.speed_kmh() > 3.0:
+				q.hold = 0.0
+				q.prompt = "Anhalten"
+			else:
+				q.prompt = "%s, stehen bleiben" % s.prompt
+				q.hold += dt / float(s.dur)
+				if q.hold >= 1.0:
+					q.hold = 0.0
+					(s.done as Array).append(_next_stop(s))
+					if (s.done as Array).size() == (s.pts as Array).size():
+						_advance(q)
+					else:
+						Game.toast("Punkt %d von %d vermessen" % [(s.done as Array).size(), (s.pts as Array).size()])
+						Game.sfx("step")
+						Game.save_game()
 		"pull":
 			var p := ent_pos(s.ent, q)
 			var done := false
@@ -709,7 +762,7 @@ func _step(q: Quest, dt: float) -> void:
 					s["from"] = p
 				done = WorldGen.flat_dist(p, s.from) > float(s.dist)
 			if not t.winch.attached and d < 28.0:
-				q.prompt = "%s Winde anhängen (langsam, Ziel vor dem Auto)" % Game.glyph("winch")
+				q.prompt = Quest.say("Winde {winch} anhängen (langsam, Ziel vor dem Auto)")
 				q.action = "winch"
 			if done:
 				t.winch.detach()
@@ -745,6 +798,7 @@ func _step(q: Quest, dt: float) -> void:
 			_lost = _lost + dt if d > 130.0 else maxf(_lost - dt, 0.0)
 			if _lost > 15.0 or car.at_end() and d > 80.0:
 				# Kein Scheitern, aber weniger Lohn
+				q.run["follow"] = true
 				q.reward = int(q.reward * 0.6)
 				Game.toast("Abgehängt! Aber weit kamen sie nicht, der Motor ist verreckt")
 				car.surrender()
@@ -839,6 +893,7 @@ func _shoot(q: Quest, s: Dictionary, dt: float) -> void:
 		if q.upset <= 0.0:
 			q.cargo.q = maxf(float(q.cargo.q) - 0.15, 0.0)
 			q.hold = 0.0
+			q.run["quiet"] = true
 			Game.toast("Aufgescheucht! Die Gäste sind enttäuscht")
 		q.upset = 4.0
 	if q.upset > 0.0:
@@ -888,6 +943,7 @@ func _calm(q: Quest, s: Dictionary, d: float, dt: float) -> void:
 		q.prompt = "%s %d %%" % [s.get("word", "Unruhe"), int(q.stress * 100.0)]
 	if q.stress >= 1.0:
 		q.stress = 0.0
+		q.run["quiet"] = true
 		var n: Node3D = q.nodes[s.ent]
 		var away := n.global_position - Game.truck.global_position
 		away.y = 0.0
@@ -910,6 +966,32 @@ func _calm(q: Quest, s: Dictionary, d: float, dt: float) -> void:
 		Game.toast(s.get("fail", "Sie ist erschrocken und ein Stück weitergehumpelt"))
 	elif d < float(s.r) and v < 5.0:
 		_advance(q)
+
+
+## Fahrtechnik: am richtigen Ort, richtig geschaltet
+func _skill(q: Quest, s: Dictionary, d: float) -> void:
+	var t := Game.truck
+	if s.has("far"):
+		if d >= float(s.far):
+			_advance(q)
+		return
+	if d > float(s.r):
+		return
+	var miss := ""
+	if s.has("mode") and t.dt_train.mode != int(s.mode):
+		miss = "4L einlegen {drive_mode}"
+	elif s.has("lock") and (t.dt_train.lock < int(s.lock) if int(s.lock) > 0 else t.dt_train.lock > 0):
+		miss = "Beide Sperren schließen {locks}" if int(s.lock) > 0 else "Sperren öffnen {locks}"
+	elif s.has("hook") and (t.winch.attached and t.winch.target_body == null) != bool(s.hook):
+		miss = "Seil anhängen {winch}" if s.hook else "Haken lösen {winch}"
+	elif s.has("tow") and not (t.winch.attached and t.winch.target_body != null):
+		miss = "Zum Auto drehen, Seil anhängen {winch}"
+	elif s.has("slow") and t.speed_kmh() > float(s.slow):
+		miss = "Anhalten"
+	if miss == "":
+		_advance(q)
+	else:
+		q.prompt = Quest.say(miss)
 
 
 func _advance(q: Quest = null) -> void:
@@ -1015,12 +1097,24 @@ func _finish(q: Quest = null) -> void:
 		q = active
 	var quality: float = q.get_meta("q", 1.0)
 	var intro_before := intro()
-	var pay := int(q.reward * (0.4 + 0.6 * quality) * (0.6 if q.late else 1.0) * (COMBO if q.combo else 1.0))
+	if q.kind == "school":
+		# Wiederholen darf man immer, bezahlt wird nur das erste Mal
+		var done: Dictionary = salts.get_or_add("school", {})
+		if done.has(q.title):
+			q.reward = 0
+		done[q.title] = true
+	var won := Stars.result(q, quality)
+	var n := won.filter(func(x: Array) -> bool: return x[0]).size()
+	q.set_meta("stars", won)
+	salts["stars"] = Stars.total() + n
+	var pay := int(q.reward * (0.4 + 0.6 * quality) * (0.6 if q.late else 1.0) * (COMBO if q.combo else 1.0) * (1.0 + Stars.EXTRA * maxi(n - 1, 0)))
 	Game.money += pay
 	Game.rep += q.rep if quality > 0.5 and not q.late else maxi(q.rep / 2, 1)
 	Game.done_count += 1
 	if q.extra == "intro":
 		salts["intro"] = intro_before + 1
+		if intro_before == 2:
+			Game.toast("Tipp: Die Werkstatt hat eine kleine Fahrschule fürs Gelände")
 	_log(q, "late" if q.late else "done", pay, quality)
 	_clear(q)
 	finished.emit(q, pay, quality)
@@ -1055,6 +1149,15 @@ func _spawn(q: Quest, e: Dictionary) -> void:
 			c.hide_away(e.get("hide", false) and q.idx <= 2)   # ab der Sperre sichtbar
 			q.nodes[e.id] = c
 			return
+		"mast":
+			n = _mast()
+		"balloon":
+			var k := MeshKit.new()
+			k.bevel(Vector3(0, 0.28, 0), Vector3(0.62, 0.5, 0.62), 0.05, Color(0.92, 0.90, 0.84))
+			k.blob(Vector3(1.0, 0.16, 0.4), Vector3(1.0, 0.22, 0.75), Color(0.93, 0.42, 0.12), 9, 5, 0.2, 3)
+			k.cyl(Vector3(0, 0.5, 0), Vector3(0, 1.9, 0), 0.02, 0.015, Color(0.2, 0.2, 0.2), 4)
+			k.box(Vector3(0.2, 1.75, 0), Vector3(0.4, 0.26, 0.02), Color(0.93, 0.42, 0.12))
+			n = k.instance()
 		"antelope":
 			n = Models.animal("antelope")
 			(n as Critter).run_alone(7, true)
@@ -1062,7 +1165,7 @@ func _spawn(q: Quest, e: Dictionary) -> void:
 			var h := Herd.new()
 			add_child(h)
 			h.setup(world, "cattle", p, 7, 5)
-			h.goal = e.goal
+			h.goal = e.get("goal", Vector3.INF)
 			q.nodes[e.id] = h
 			return
 		_:
@@ -1076,6 +1179,36 @@ func _spawn(q: Quest, e: Dictionary) -> void:
 		n.rotation.y = e.yaw
 	n.reset_physics_interpolation()
 	q.nodes[e.id] = n
+
+
+## Gittermast mit Antennen, steht fest
+func _mast() -> StaticBody3D:
+	var b := StaticBody3D.new()
+	var k := MeshKit.new()
+	var red := Color(0.80, 0.20, 0.12)
+	var white := Color(0.92, 0.90, 0.84)
+	for i in 6:
+		var c := red if i % 2 == 0 else white
+		var y := i * 1.5 - 0.3
+		var r := 0.55 - i * 0.07
+		for j in 3:
+			var a := TAU * j / 3.0
+			var n := TAU * (j + 1) / 3.0
+			var p := Vector3(cos(a) * r, y, sin(a) * r)
+			k.cyl(p, Vector3(cos(a) * (r - 0.07), y + 1.5, sin(a) * (r - 0.07)), 0.045, 0.045, c, 5)
+			k.cyl(p, Vector3(cos(n) * (r - 0.07), y + 1.5, sin(n) * (r - 0.07)), 0.022, 0.022, c, 4)
+	k.cyl(Vector3(0, 8.6, 0), Vector3(0, 10.4, 0), 0.03, 0.015, white, 5)
+	k.cyl(Vector3(0.25, 7.4, 0), Vector3(0.42, 7.4, 0), 0.42, 0.30, white, 12)
+	k.bevel(Vector3(0.9, 0.55, 0), Vector3(0.6, 1.1, 0.5), 0.04, Color(0.55, 0.58, 0.55))
+	b.add_child(k.instance())
+	var cs := CollisionShape3D.new()
+	var x := CylinderShape3D.new()
+	x.radius = 0.5
+	x.height = 6.0
+	cs.shape = x
+	cs.position.y = 3.0
+	b.add_child(cs)
+	return b
 
 
 func _body(e: Dictionary) -> RigidBody3D:
@@ -1117,6 +1250,21 @@ func _body(e: Dictionary) -> RigidBody3D:
 			var calf := Models.animal("calf")
 			calf.run_alone(3)
 			b.add_child(calf)
+		"bus":
+			b.mass = 3000.0
+			b.hold = 5000.0
+			var x := BoxShape3D.new()
+			x.size = Vector3(1.9, 1.5, 4.6)
+			cs.shape = x
+			cs.position.y = 1.0
+			pm.friction = 0.25
+			b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+			b.center_of_mass = Vector3(0, 0.35, 0)
+			b.angular_damp = 2.0
+			var k := MeshKit.new()
+			VillageLife._van(k)
+			VillageLife._van_fine(k)
+			b.add_child(k.instance())
 		_:
 			b.mass = 1250.0
 			b.hold = 5500.0 if e.kind == "stuck" else 0.0
@@ -1167,6 +1315,8 @@ func restore(d: Dictionary) -> void:
 		return
 	for x: Dictionary in [d.active] + (d.get("more", []) as Array):
 		var q := Quest.from_dict(x)
+		if not x.has("bonus"):
+			Stars.grade(q)            # Spielstand von früher
 		running.append(q)
 		for e: Dictionary in q.entities:
 			_spawn(q, e)

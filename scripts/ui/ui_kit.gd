@@ -134,6 +134,17 @@ static func draw_pump(ci: CanvasItem, c: Vector2, h: float, col: Color) -> void:
 	ci.draw_polyline(PackedVector2Array([o + Vector2(h * 0.55, 0), o + Vector2(h * 0.82, 0.05 * h), o + Vector2(h * 0.86, h * 0.48), o + Vector2(h * 1.12, h * 0.48), o + Vector2(h * 1.14, -h * 0.42), o + Vector2(h * 0.82, -h * 0.78)]), col, maxf(h * 0.15, 1.2), true)
 
 
+## Stern: golden gefüllt oder nur als blasser Umriss
+static func draw_star(ci: CanvasItem, c: Vector2, r: float, full: bool, a := 1.0, off := Color(0.45, 0.36, 0.26, 0.35)) -> void:
+	var p := PackedVector2Array()
+	for i in 10:
+		p.append(c + Vector2.from_angle(-PI * 0.5 + TAU * i / 10.0) * (r if i % 2 == 0 else r * 0.45))
+	ci.draw_colored_polygon(p, Color(0.95, 0.66, 0.12, a) if full else Color(off, off.a * a))
+	if full:
+		p.append(p[0])
+		ci.draw_polyline(p, Color(0.62, 0.36, 0.05, a), 1.4, true)
+
+
 static func draw_wrench(ci: CanvasItem, c: Vector2, h: float, col: Color) -> void:
 	var d := Vector2(0.707, -0.707)
 	ci.draw_line(c - d * h * 0.85, c + d * h * 0.35, col, h * 0.36, true)

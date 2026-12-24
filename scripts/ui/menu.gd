@@ -47,15 +47,34 @@ var pause := false
 var info := ""                 ## Stand der Dinge, auf dem Handy nur hier
 var _v: VBoxContainer
 var _seed: LineEdit
+var _logo: Logo                ## nur im Titel, links neben dem Menü
+var _box: Control              ## hält das Fenster in der Mitte seiner Fläche
 
 
 func setup(is_pause: bool) -> void:
 	pause = is_pause
 	_v = UiKit.window(self, 560.0, 0.45 if pause else 0.0)
+	_box = get_child(1)
+	if not pause:
+		_logo = Logo.new()
+		add_child(_logo)
+		resized.connect(_split)
 	_main()
 
 
+## Titelseite: Schriftzug links, Menü rechts. Alle anderen Seiten stehen in der Mitte.
+func _split() -> void:
+	if _logo == null:
+		return
+	_box.offset_left = size.x * 0.47 if _logo.visible else 0.0
+	_logo.position = Vector2(size.x * 0.05, size.y * 0.14)
+	_logo.size = Vector2(size.x * 0.44, size.y * 0.42)
+
+
 func _clear() -> void:
+	if _logo != null:
+		_logo.hide()
+		_split()
 	for c in _v.get_children():
 		_v.remove_child(c)
 		c.queue_free()
@@ -75,7 +94,8 @@ func _main() -> void:
 				resume.emit()))
 		_v.add_child(UiKit.button("Abschleppen lassen (40 Münzen)", func() -> void: tow.emit()))
 	else:
-		_v.add_child(UiKit.label("CozyTruck", 46, UiKit.ACCENT))
+		_logo.show()
+		_split()
 		_v.add_child(UiKit.label("Mit dem Geländewagen durch die Savanne", 18))
 		if Game.has_save():
 			_v.add_child(UiKit.button("Fortsetzen", func() -> void: load_save.emit()))
@@ -97,7 +117,7 @@ func _main() -> void:
 	var row: BoxContainer = HBoxContainer.new() if Game.touch and pause else VBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	_v.add_child(row)
-	for b: Button in [UiKit.button("Steuerung", _help), UiKit.button("Optionen", _options)]:
+	for b: Button in [UiKit.button("Steuerung", _help), UiKit.button("Fahrtechnik", _technique), UiKit.button("Optionen", _options)]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(b)
 	if pause:
@@ -134,6 +154,44 @@ func _help() -> void:
 	UiKit.focus_first(_v)
 
 
+const TECHNIQUE := [
+	["2H, 4H, 4L", "2H spart Diesel auf der Piste, 4H ist der Normalfall. 4L macht den Wagen langsam und kräftig: für Morast, Tiefsand und Steilhänge. Umschalten geht nur fast im Stand."],
+	["Sperren", "Ohne Sperre bekommt das Rad mit dem wenigsten Halt die Kraft und dreht durch. Die Mittelsperre verbindet Vorder- und Hinterachse, die zweite auch die beiden Hinterräder. Auf festem Boden wieder öffnen, sonst lenkt der Wagen schwer."],
+	["Morast", "4L, beide Sperren, wenig und gleichmäßiges Gas. Vollgas gräbt die Räder ein. Schwung hilft, ist aber riskant."],
+	["Tiefsand", "4L und Mittelsperre, dann ruhig durchziehen und nicht mittendrin anhalten."],
+	["Steilhang", "4L, beide Sperren, gerade ansetzen, halbes Gas. Hinunter in 4L ohne Gas, der Motor bremst."],
+	["Winde", "Zieht dich an Bäumen, Felsen und rot-weißen Pfosten heraus, höchstens 30 m weit und nur nach vorn. Lasten ziehst du am besten von festem Boden aus und in gerader Linie."],
+	["Sterne", "Jeder Auftrag bringt bis zu drei: geschafft, gut behandelt und ein Bonusziel. Sterne bringen mehr Lohn und schalten schwerere Geländeaufträge frei (ab 5, 12 und 25)."],
+]
+
+
+func _technique() -> void:
+	_clear()
+	_v.add_child(UiKit.label("Fahrtechnik", 30, UiKit.ACCENT))
+	if Game.touch:
+		for r: Array in TECHNIQUE:
+			_v.add_child(UiKit.label(r[0], 19, UiKit.ACCENT))
+			_v.add_child(UiKit.label(r[1], 17))
+	else:
+		# Ohne Wischen muss alles auf den Schirm passen: Stichwort links, Erklärung rechts
+		var g := GridContainer.new()
+		g.columns = 2
+		g.add_theme_constant_override("h_separation", 22)
+		g.add_theme_constant_override("v_separation", 10)
+		for r: Array in TECHNIQUE:
+			var h := UiKit.label(r[0], 19, UiKit.ACCENT)
+			h.autowrap_mode = TextServer.AUTOWRAP_OFF
+			h.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			g.add_child(h)
+			var l := UiKit.label(r[1], 17)
+			l.custom_minimum_size.x = 820.0
+			g.add_child(l)
+		_v.add_child(g)
+	_v.add_child(UiKit.label("Üben kannst du das in der Fahrschule an der Werkstatt.", 17))
+	_v.add_child(UiKit.button("Zurück", _main))
+	UiKit.focus_first(_v)
+
+
 func _options(focus := 0) -> void:
 	_clear()
 	_v.add_child(UiKit.label("Optionen", 30, UiKit.ACCENT))
@@ -151,6 +209,9 @@ func _options(focus := 0) -> void:
 		UiKit.button("Vollbild: %s" % ("an" if s.fullscreen else "aus"), func() -> void:
 			s.fullscreen = not s.fullscreen
 			_opt(3)),
+		UiKit.button("Tipps unterwegs: %s" % ("an" if s.get("tips", true) else "aus"), func() -> void:
+			s["tips"] = not bool(s.get("tips", true))
+			_opt(4)),
 		UiKit.button("Zurück", _main),
 	]
 	if Game.small and not bool(JavaScriptBridge.eval("!!(document.fullscreenEnabled || document.webkitFullscreenEnabled)", true)):

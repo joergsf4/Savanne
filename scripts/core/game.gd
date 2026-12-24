@@ -39,7 +39,7 @@ var day := 1
 var done_count := 0
 var visited: Array[int] = []
 var journal: Array[Dictionary] = []   ## abgeschlossene und abgebrochene Aufträge
-var settings := {"volume": 0.8, "radio_volume": 0.8, "vibration": true, "fullscreen": false}
+var settings := {"volume": 0.8, "radio_volume": 0.8, "vibration": true, "fullscreen": false, "tips": true}
 
 
 func _ready() -> void:
@@ -219,10 +219,10 @@ func read_save(path := "") -> Dictionary:
 
 
 func glyph(action: String) -> String:
-	var pad := {"interact": "A", "handbrake": "B", "winch": "X", "camera": "Y", "reel_in": "RB", "reel_out": "LB", "map": "View", "journal": "R3", "radio": "L3", "pause": "Menu", "decline": "B"}
-	var key := {"interact": "E", "handbrake": "Leertaste", "winch": "F", "camera": "C", "reel_in": "R", "reel_out": "V", "map": "M", "journal": "T", "radio": "B", "pause": "Esc", "decline": "N"}
+	var pad := {"interact": "A", "handbrake": "B", "winch": "X", "camera": "Y", "reel_in": "RB", "reel_out": "LB", "map": "View", "journal": "R3", "radio": "L3", "pause": "Menu", "decline": "B", "drive_mode": "D-Pad hoch", "locks": "D-Pad runter"}
+	var key := {"interact": "E", "handbrake": "Leertaste", "winch": "F", "camera": "C", "reel_in": "R", "reel_out": "V", "map": "M", "journal": "T", "radio": "B", "pause": "Esc", "decline": "N", "drive_mode": "1", "locks": "2"}
 	if touch:
-		return str({"winch": "[Winde]", "reel_in": "[Einziehen]", "reel_out": "[Nachgeben]", "map": "[Karte]", "journal": "[Buch]", "radio": "[Radio]", "pause": "[Pause]"}.get(action, ""))
+		return str({"winch": "[Winde]", "reel_in": "[Einziehen]", "reel_out": "[Nachgeben]", "map": "[Karte]", "journal": "[Buch]", "radio": "[Radio]", "pause": "[Pause]", "drive_mode": "[Antrieb]", "locks": "[Sperren]"}.get(action, ""))
 	return "[%s]" % (pad if using_pad else key).get(action, "?")
 
 

@@ -30,7 +30,7 @@ func _fill() -> void:
 		_v.add_child(head)
 	else:
 		_v.add_child(title)
-	_v.add_child(UiKit.label("%d Münzen   Ansehen %d" % [Game.money, Game.rep], 18))
+	_v.add_child(UiKit.label("%d Münzen   Ansehen %d   %d Sterne" % [Game.money, Game.rep, Stars.total()], 18))
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 28)
 	_v.add_child(cols)
@@ -46,7 +46,7 @@ func _fill() -> void:
 		var no := qm.why_not(q)
 		var head := "Gleiches Ziel, " if q.extra == "mate" else ""
 		var pay := int(qm.pay_of(q) * (QuestManager.COMBO if no == "" and not qm.running.is_empty() else 1.0))
-		var ob := _wide(left, "%s%s: %s\n%s\n%s" % [head, QuestFactory.LABELS[q.kind], q.title, q.text, "Lohn bis %d Münzen" % pay if no == "" else no + "."], _take.bind(q), 540.0)
+		var ob := _wide(left, "%s%s, %s: %s\n%s\n%s%s" % [head, QuestFactory.LABELS[q.kind], Stars.LEVELS[q.level], q.title, q.text, "Bonusstern: %s\n" % Stars.text(q) if no == "" and not q.bonus.is_empty() else "", "Lohn bis %d Münzen" % pay if no == "" else no + "."], _take.bind(q), 540.0)
 		ob.disabled = no != ""
 	_well(left)
 	right.add_child(UiKit.label("Versorgung", 22))
@@ -68,6 +68,8 @@ func _fill() -> void:
 		var rb := _wide(right, "Auto ist in Ordnung" if need < 1.0 else "Reparieren: +%d %% für %d Münzen" % [int(amt), int(ceilf(amt * rate))], _repair.bind(amt, rate))
 		rb.disabled = amt < 1.0
 	if garage:
+		right.add_child(UiKit.label("Fahrschule", 22))
+		_wide(right, "Üben: 4L, Sperren und Winde", _school)
 		right.add_child(UiKit.label("Umbauten", 22))
 		for k: String in Game.UPGRADES:
 			var u: Dictionary = Game.UPGRADES[k]
@@ -80,6 +82,28 @@ func _fill() -> void:
 		fb.grab_focus()
 	elif not UiKit.focus_first(left):
 		go.grab_focus()
+
+
+## Übungen fürs Gelände, beliebig oft
+func _school() -> void:
+	for c in _v.get_children():
+		_v.remove_child(c)
+		c.queue_free()
+	_v.add_child(UiKit.label("Fahrschule", 32, UiKit.ACCENT))
+	_v.add_child(UiKit.label("Vier kurze Übungen an echten Stellen in der Nähe. Freiwillig und beliebig oft, bezahlt wird das erste Mal.", 17))
+	var qm := Game.quests
+	var done: Dictionary = qm.salts.get("school", {})
+	for i in QuestFactory.LESSONS.size():
+		var q := qm.factory.make("school", place, i)
+		if q == null:
+			continue
+		var no := qm.why_not(q)
+		if no != "" and qm.used().has("hitch"):
+			no = "Mit Anhänger oder während eines Geländeauftrags geht das nicht"
+		var b := _wide(_v, "%s%s\n%s" % [QuestFactory.LESSONS[i][0], "  (geschafft)" if done.has(q.title) else "", q.text if no == "" else no + "."], _take.bind(q), 700.0)
+		b.disabled = no != ""
+	_v.add_child(UiKit.button("Zurück", _fill))
+	UiKit.focus_first(_v)
 
 
 ## Stand des Dorfprojekts

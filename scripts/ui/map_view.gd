@@ -24,6 +24,24 @@ func _gui_input(e: InputEvent) -> void:
 		Game.tap("map")
 
 
+## Schlüsselstelle: Wellen für Morast, Punkte für Tiefsand, Dreieck für einen Steilhang
+func _trial(c: Vector2, kind: String) -> void:
+	var ink := Color(0.24, 0.14, 0.08, 0.9)
+	match kind:
+		"hill":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-8, 6), c + Vector2(0, -8), c + Vector2(8, 6)]), Color(0.62, 0.40, 0.28))
+			draw_polyline(PackedVector2Array([c + Vector2(-8, 6), c + Vector2(0, -8), c + Vector2(8, 6), c + Vector2(-8, 6)]), ink, 1.6, true)
+		"mud":
+			draw_circle(c, 7.0, Color(0.36, 0.25, 0.15), true, -1.0, true)
+			for y: float in [-2.5, 2.0]:
+				draw_polyline(PackedVector2Array([c + Vector2(-5, y + 1), c + Vector2(-2, y - 1), c + Vector2(1, y + 1), c + Vector2(4.5, y - 1)]), Color(0.80, 0.66, 0.46), 1.4, true)
+		_:
+			draw_circle(c, 7.0, Color(0.95, 0.83, 0.56), true, -1.0, true)
+			draw_arc(c, 7.0, 0, TAU, 20, ink, 1.2, true)
+			for o: Vector2 in [Vector2(-3, -1), Vector2(1, -3), Vector2(3, 1), Vector2(-1, 3)]:
+				draw_circle(c + o, 1.1, ink)
+
+
 func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.10, 0.06, 0.03, 0.6))
@@ -44,6 +62,8 @@ func _draw() -> void:
 			else:
 				for i in range(0, pts.size() - 3, 6):
 					draw_line(pts[i], pts[i + 3], Color(0.40, 0.22, 0.10), 2.0, true)
+	for t in world.trials:
+		_trial(m.call(t.pos.x, t.pos.z), t.kind)
 	var q := Game.quests
 	# Suchgebiete unter den Ortsnamen; die genaue Stelle muss man selbst finden
 	for run: Quest in (q.running if q != null else ([] as Array[Quest])):
@@ -97,5 +117,5 @@ func _draw() -> void:
 		var b := a.orthogonal()
 		draw_colored_polygon(PackedVector2Array([c + a * 15, c - a * 9 + b * 9, c - a * 9 - b * 9]), Color.WHITE)
 		draw_colored_polygon(PackedVector2Array([c + a * 11, c - a * 7 + b * 6, c - a * 7 - b * 6]), Color(0.75, 0.12, 0.06))
-	var hint := "Durchgezogen: Piste   Gestrichelt: Fahrspur   Zapfsäule: günstig tanken   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")])
+	var hint := "Gestrichelt: Fahrspur   Wellen: Morast   Punkte: Tiefsand   Dreieck: Steilhang   " + ("Antippen: Schließen" if Game.touch else "%s Tagebuch   %s Schließen" % [Game.glyph("journal"), Game.glyph("map")])
 	draw_string(f, Vector2(20, o.y + s + 34), hint, HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, UiKit.fit(hint, UiKit.fs(16), size.x - 40), UiKit.PAPER)

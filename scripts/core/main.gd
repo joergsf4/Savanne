@@ -253,6 +253,9 @@ func build_land(into: Node3D, w: WorldGen, slow := false) -> Dictionary:
 	var marks := Landmarks.new()
 	into.add_child(marks)
 	marks.setup(w)
+	var tr := Trials.new()
+	into.add_child(tr)
+	tr.setup(w)
 	into.add_child(DayCycle.new())
 	var t := Truck.new()
 	t.world = w
@@ -278,6 +281,9 @@ func build_land(into: Node3D, w: WorldGen, slow := false) -> Dictionary:
 		var wl := Wildlife.new()
 		into.add_child(wl)
 		wl.setup(w, h.kind, h.pos, h.n, h.r)
+	var duo := Duo.new()
+	into.add_child(duo)
+	duo.setup(w)
 	return {"truck": t, "settlements": places, "herds": herds, "yards": yards}
 
 
@@ -299,7 +305,7 @@ func _build() -> void:
 		if Game.touch:                # dort klappt die Auftragstafel groß auf
 			hud.fade_banner()
 		else:
-			hud.banner(q.title, [q.steps[0].text] as Array[String]))
+			hud.banner(q.title, [Quest.say(q.steps[0].text)] as Array[String]))
 	cam = ChaseCamera.new()
 	cam.truck = truck
 	root.add_child(cam)
@@ -312,6 +318,11 @@ func _build() -> void:
 	hud.cam = cam
 	hud.quests = qm
 	_ui.add_child(hud)
+	var coach := Coach.new()
+	coach.truck = truck
+	coach.world = world
+	coach.hud = hud
+	hud.add_child(coach)
 	qm.stepped.connect(hud.fade_banner)
 	qm.well_done.connect(func(n: String) -> void: hud.banner("Das Wasser läuft!", ["%s feiert den neuen Brunnen am Dorffeuer. Bleib doch einen Moment." % n, "Ansehen +20, Aufträge aus dem Dorf bringen künftig 10 % mehr Lohn."] as Array[String]))
 	qm.show_wells()
@@ -340,11 +351,31 @@ func _build() -> void:
 	_loading.queue_free()
 	Game.playing = true
 	if _save.is_empty():
-		var hello: Array[String] = ["Am Schwarzen Brett (Schild mit Strohdach) gibt es Aufträge.", "Der oberste ist gut zum Üben.", "Gelände: Allrad 4H, für Schlamm und Steigungen 4L.", "Aufgaben und Status stehen im Tagebuch: %s." % Game.glyph("journal"), "Die Steuerung zeigt das Pausenmenü: %s." % Game.glyph("pause")]
+		var hello: Array[String] = ["Am Schwarzen Brett (Schild mit Strohdach) gibt es Aufträge.", "Der oberste ist gut zum Üben.", "Rot-weiße Pfosten warnen vor Morast, Tiefsand und Steilhängen.", "Aufgaben und Status stehen im Tagebuch: %s." % Game.glyph("journal"), "Die Steuerung zeigt das Pausenmenü: %s." % Game.glyph("pause")]
 		if Game.touch:
 			hello = [hello[0], hello[1], "Tagebuch, Steuerung und Optionen stehen unter Pause."]
-		hud.banner("Willkommen in der Savanne", hello)
+		if Game.auto_test:
+			hud.banner("Willkommen in der Savanne", hello)
+		else:
+			intro(func() -> void: hud.banner("Willkommen in der Savanne", hello))
+	elif not Game.auto_test:
+		intro()
 	world_ready.emit()
+
+
+## Schriftzug über der Savanne, erst danach erscheinen die Anzeigen. Gefahren werden kann sofort.
+func intro(then := Callable()) -> void:
+	var l := Logo.new()
+	l.intro = true
+	l.process_mode = Node.PROCESS_MODE_PAUSABLE
+	hud.modulate.a = 0.0
+	hud.add_sibling(l)
+	l.tree_exited.connect(func() -> void:
+		if not is_inside_tree() or not is_instance_valid(hud) or not hud.is_inside_tree():
+			return
+		hud.create_tween().tween_property(hud, "modulate:a", 1.0, 0.5)
+		if then.is_valid() and Game.playing:
+			then.call())
 
 
 ## Startplatz auf der Piste nahe der Ortsmitte, Blick entlang der Straße.
@@ -470,12 +501,12 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func _on_finished(q: Quest, pay: int, quality: float) -> void:
-	var l: Array[String] = [q.thanks, "Lohn: %d von %d Münzen, Ansehen %d" % [pay, q.reward, Game.rep]]
+	var l: Array[String] = [q.thanks, ("Lohn: %d Münzen, davon %d Zuschlag, Ansehen %d" % [pay, pay - q.reward, Game.rep]) if pay > q.reward else "Lohn: %d von %d Münzen, Ansehen %d" % [pay, q.reward, Game.rep]]
 	if quality < 0.95:
 		l.append("Unterwegs hat es ganz schön gerumpelt (%d %%)." % int(quality * 100))
 	if q.combo:
 		l.append("Kombiniert gefahren: 15 % Zuschlag.")
-	hud.banner("Geschafft!", l)
+	hud.banner("Geschafft!", l, q.get_meta("stars", []))
 
 
 func _notification(what: int) -> void:
