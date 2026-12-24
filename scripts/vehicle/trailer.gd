@@ -7,6 +7,8 @@ const TONGUE := Vector3(0, 0.20, -2.05)    ## Kupplung am Anhänger
 const EMPTY := 340.0
 const DROOP := 0.14
 const BUMP := 0.13
+const MAX_LOAD := 1.7                      ## je Rad, in Gewichten des Anhängers (Ruhe: 0,5)
+const SWAY := 0.45
 const MAX_YAW := 1.02                      ## ab hier drückt die Deichsel dagegen
 
 var truck: Truck
@@ -238,13 +240,16 @@ func _limit_yaw() -> void:
 	var up := truck.global_basis.y
 	var yaw := (-truck.global_basis.z).signed_angle_to(-global_basis.z, up)
 	var rate := (angular_velocity - truck.angular_velocity).dot(up)
-	if float(truck.spec.tame) > 1.0 and not tipped():
-		# Schwere oder lange Zugwagen beruhigen den Anhänger
-		var c := clampf(-rate * (float(truck.spec.tame) - 1.0) * mass * 1.2, -4000.0, 4000.0)
+	if not tipped():
+		# Reibung in der Kupplung bremst das Schlingern; schwere oder lange Zugwagen beruhigen noch mehr
+		var c := clampf(-rate * (float(truck.spec.tame) - 1.0 + SWAY) * mass * 1.2, -4000.0, 4000.0)
 		apply_torque(up * c)
 		truck.apply_torque(-up * c)
 	if absf(yaw) > MAX_YAW and not tipped():
+		# Blech auf Blech: hält auf, federt aber nicht zurück
 		var m := clampf(-(yaw - signf(yaw) * MAX_YAW) * 60000.0 - rate * 8000.0, -28000.0, 28000.0)
+		if rate * yaw < 0.0:
+			m *= 0.15
 		apply_torque(up * m)
 		truck.apply_torque(-up * m)
 
@@ -268,6 +273,8 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 			w.contact = true
 			w.point = hit.position
 			w.normal = hit.normal
+	if up.y < 0.35:
+		w.contact = false            # auf der Seite tragen die Räder nicht mehr
 	if not w.contact:
 		w.hub = move_toward(w.hub, -DROOP, dt * 2.5)
 		w.comp = w.hub
@@ -284,10 +291,16 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 	w.hub = maxf(lerpf(w.hub, target, 1.0 - exp(-dt / 0.016)), -DROOP)
 	w.comp = w.hub
 	var vel := (w.hub - prev) / dt
-	var f := _spring * maxf(w.comp + 0.10, 0.0) + clampf(vel * _damp, -mass * 3.0, mass * 3.0)
+	# Die Feder darf nie mehr zurückgeben, als sie aufgenommen hat: beim Ausfedern nimmt der
+	# Dämpfer den größten Teil weg, und der Gummianschlag schluckt, statt zu schleudern.
+	var f := _spring * maxf(w.comp + 0.10, 0.0)
+	if vel > 0.0:
+		f += minf(vel * _damp, mass * 5.0)
+	else:
+		f = maxf(f + vel * _damp * 1.6, f * 0.35)
 	if w.comp > BUMP:
-		f += (w.comp - BUMP) * _spring * 6.0
-	w.load_n = clampf(f, 0.0, mass * 60.0)
+		f += (w.comp - BUMP) * _spring * (4.0 if vel > 0.0 else 0.6)
+	w.load_n = clampf(f, 0.0, mass * 9.81 * MAX_LOAD)
 
 
 func _process(dt: float) -> void:

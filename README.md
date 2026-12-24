@@ -16,7 +16,7 @@ Oder das Projekt im Godot-Editor öffnen und F5 drücken.
 
 ## iPhone und iPad
 
-Dieselbe Adresse in Safari öffnen und das Gerät quer halten. Links liegt das Lenkrad, rechts Gas und Bremse (weiter oben gedrückt heißt kräftiger), oben Pause, Karte und „Auto“; dahinter klappen Antrieb, Sperren, Licht, Kamera, Radio und Tagebuch auf. Licht, Antrieb, Sperren und Winde erscheinen von selbst über den Pedalen, wenn sie gerade helfen. Unten stehen Tempo, Gang und Tank, der Zustand nur nach Schäden; Uhrzeit, Münzen und alles Weitere zeigt die Pause. Was gerade zu tun ist, steht auf einer Tafel in der Mitte, die man antippt. Wischen auf der freien Fläche dreht die Kamera. Vollbild gibt es über Teilen, „Zum Home-Bildschirm“; diese App hat einen eigenen Spielstand. Ein verbundenes Gamepad blendet die Knöpfe aus.
+Dieselbe Adresse in Safari öffnen und das Gerät quer halten. Links liegen Lenkrad und Hupe, rechts Gas und Bremse (weiter oben gedrückt heißt kräftiger), oben Pause, Karte und „Auto“; dahinter klappen Antrieb, Sperren, Licht, Kamera, Radio und Tagebuch auf. Licht, Antrieb, Sperren und Winde erscheinen von selbst über den Pedalen, wenn sie gerade helfen. Unten stehen Tempo, Gang und Tank, der Zustand nur nach Schäden; Uhrzeit, Münzen und alles Weitere zeigt die Pause. Was gerade zu tun ist, steht auf einer Tafel in der Mitte, die man antippt. Wischen auf der freien Fläche dreht die Kamera. Vollbild gibt es über Teilen, „Zum Home-Bildschirm“; diese App hat einen eigenen Spielstand. Ein verbundenes Gamepad blendet die Knöpfe aus.
 
 Die Finger bedient `scripts/ui/touch_pad.gd`, die Schriftgröße richtet `Game.fit()` nach dem Bildschirm. `scripts/core/quality.gd` hält auf solchen Geräten die Bildrate, indem es die Auflösung der 3D-Ansicht anpasst. Test: `tests/run.sh touch`, mit Bildern über `-- touch <Ordner> [BreitexHöhe]` (nicht headless).
 
@@ -75,6 +75,8 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 - Geländeaufträge: Funkmast auf dem Steilhang, Messgerät aus Tiefsand oder Morast, Safaribus bergen, Vermessung an drei Stellen und die Expedition, die alles verbindet. Mittlere gibt es ab 5, schwere ab 12 Sternen, die Expedition ab 25.
 - Sterne: Jeder Auftrag bringt bis zu drei, für das Erledigen, für gute Behandlung von Fracht, Gästen oder Auto und für ein freiwilliges Bonusziel (Zeit, ohne Winde, ohne Schaden und Ähnliches). Jeder Zusatzstern bringt 10 % mehr Lohn. Scheitern kann man daran nicht.
 - Wendungen: Bei etwa jedem dritten Auftrag passiert unterwegs etwas: ein Baumstamm oder Rinder auf der Piste, jemand braucht Starthilfe, oder per Funk kommt ein neues Ziel gegen Aufpreis. Nichts davon ist Pflicht.
+- Hupe: Leute gehen aus dem Weg, Kinder kommen winkend angelaufen, Tiere scheuchen auf. Bei einer Fotosafari also besser nicht.
+- Gegenverkehr: Etwa einmal je Auftrag kommt auf der Piste ein Kombi, ein Sammeltaxi oder ein Laster entgegen. Alle fahren rechts, weichen aus und halten an, wenn der Weg versperrt ist. Wer hupt, bekommt Antwort.
 - Gespeichert wird automatisch in Orten, nach jedem Auftragsschritt und beim Beenden.
 
 | Funktion | Gamepad | Tastatur |
@@ -91,6 +93,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 | Differenzialsperren | D-Pad runter | 2 |
 | Automatik / manuell | D-Pad rechts | 3 |
 | Licht: Abblendlicht, Fernlicht, aus | D-Pad links | H |
+| Hupe | LB (bei Automatik und ohne Windenseil) | G |
 | Kamera | Y | C |
 | Autoradio: an, nächster Sender (halten: aus) | L3 (linker Stick) | B |
 | Tagebuch | R3 (rechter Stick) | T |

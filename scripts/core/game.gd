@@ -5,6 +5,7 @@ signal toasted(text: String)
 signal sound(name: String)
 signal car_changed
 signal sound_at(name: String, pos: Vector3, vol: float, reach: float)
+signal honked(pos: Vector3)          ## der Spieler hupt, bei langem Drücken immer wieder
 
 const SAVE_PATH := "user://spielstand.dat"
 const SET_PATH := "user://einstellungen.dat"
@@ -269,10 +270,10 @@ func read_save(path := "") -> Dictionary:
 
 
 func glyph(action: String) -> String:
-	var pad := {"interact": "A", "handbrake": "B", "winch": "X", "camera": "Y", "reel_in": "RB", "reel_out": "LB", "map": "View", "journal": "R3", "radio": "L3", "pause": "Menu", "decline": "B", "drive_mode": "D-Pad hoch", "locks": "D-Pad runter"}
-	var key := {"interact": "E", "handbrake": "Leertaste", "winch": "F", "camera": "C", "reel_in": "R", "reel_out": "V", "map": "M", "journal": "T", "radio": "B", "pause": "Esc", "decline": "N", "drive_mode": "1", "locks": "2"}
+	var pad := {"interact": "A", "handbrake": "B", "winch": "X", "camera": "Y", "reel_in": "RB", "reel_out": "LB", "map": "View", "journal": "R3", "radio": "L3", "pause": "Menu", "decline": "B", "drive_mode": "D-Pad hoch", "locks": "D-Pad runter", "horn": "LB"}
+	var key := {"interact": "E", "handbrake": "Leertaste", "winch": "F", "camera": "C", "reel_in": "R", "reel_out": "V", "map": "M", "journal": "T", "radio": "B", "pause": "Esc", "decline": "N", "drive_mode": "1", "locks": "2", "horn": "G"}
 	if touch:
-		return str({"winch": "[Winde]", "reel_in": "[Einziehen]", "reel_out": "[Nachgeben]", "map": "[Karte]", "journal": "[Buch]", "radio": "[Radio]", "pause": "[Pause]", "drive_mode": "[Antrieb]", "locks": "[Sperren]"}.get(action, ""))
+		return str({"winch": "[Winde]", "reel_in": "[Einziehen]", "reel_out": "[Nachgeben]", "map": "[Karte]", "journal": "[Buch]", "radio": "[Radio]", "pause": "[Pause]", "drive_mode": "[Antrieb]", "locks": "[Sperren]", "horn": "[Hupe]"}.get(action, ""))
 	return "[%s]" % (pad if using_pad else key).get(action, "?")
 
 
@@ -301,6 +302,8 @@ func _setup_input() -> void:
 	_btn("map", JOY_BUTTON_BACK, [KEY_M])
 	_btn("journal", JOY_BUTTON_RIGHT_STICK, [KEY_T])
 	_btn("radio", JOY_BUTTON_LEFT_STICK, [KEY_B])
+	_action("horn", 0.5, [KEY_G])
+	_btn("horn_pad", JOY_BUTTON_LEFT_SHOULDER, [])      # gilt nur, wenn LB weder schaltet noch Seil gibt
 	_action("next_goal", 0.5, [KEY_Q, KEY_TAB])
 	_btn("pause", JOY_BUTTON_START, [KEY_ESCAPE])
 

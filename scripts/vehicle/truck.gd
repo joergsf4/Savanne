@@ -87,6 +87,9 @@ var steer := 0.0
 var lights := false
 var high := false             ## Fernlicht
 var _was_dark := false
+var horn := false              ## Hupe gedrückt
+var _horn_t := 0.0             ## kurzes Antippen klingt trotzdem
+var _call_t := 0.0             ## bis zum nächsten Ruf an die Umgebung
 var jolt := 0.0                  ## nur Stöße vom Boden, fürs Rütteln im Gamepad
 var shake := 0.0                 ## geglättete Erschütterung (m/s²)
 var accel := Vector3.ZERO
@@ -374,6 +377,7 @@ func cycle_mode() -> void:
 func _physics_process(dt: float) -> void:
 	if not Game.auto_test and not autopilot:
 		_read_input(dt)
+		honk(controls_enabled and (Input.is_action_pressed("horn") or Input.is_action_pressed("horn_pad") and dt_train.auto and not winch.attached), dt)
 	_drive_logic(dt)
 	var up := global_basis.y
 	var space := get_world_3d().direct_space_state
@@ -481,6 +485,16 @@ func _push() -> void:
 	apply_central_force(f * mass * clampf(need * 14.0, 0.0, 9.0))
 	for w in wheels:
 		w.dug = move_toward(w.dug, 0.0, 0.01)
+
+
+## Hupe: ertönt, solange gedrückt wird. Wer in der Nähe ist, hört es sofort und dann immer wieder.
+func honk(on: bool, dt: float) -> void:
+	_horn_t = 0.16 if on else maxf(_horn_t - dt, 0.0)
+	horn = _horn_t > 0.0
+	_call_t = maxf(_call_t - dt, 0.0) if horn else 0.0
+	if on and _call_t <= 0.0:
+		_call_t = 0.6
+		Game.honked.emit(global_position)
 
 
 func _drive_logic(dt: float) -> void:

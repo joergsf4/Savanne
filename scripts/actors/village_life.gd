@@ -82,7 +82,23 @@ func setup(s: Settlement) -> void:
 	add_child(_flash)
 	_make_grid()
 	add_to_group("village_life")
+	Game.honked.connect(_hear)
 	_settle()
+
+
+## Hupe: Kinder laufen herbei, wer Zeit hat, winkt
+func _hear(from: Vector3) -> void:
+	if not awake or _part != DAY:
+		return
+	for p in folk:
+		var d := WorldGen.flat_dist(p.pos, from)
+		if p["in"] or d > 45.0:
+			continue
+		if p.kid:
+			p.cool = 0.0
+		elif d < 25.0:
+			p.wave = maxf(p.wave, 2.5)
+			p.cool = maxf(p.cool, 8.0)
 
 
 # --- Aufbau -------------------------------------------------------------------
@@ -820,8 +836,12 @@ func _live(p: Dictionary, dt: float, tr: Truck) -> void:
 	f.jump = 0.0
 	p.cool = maxf(float(p.cool) - dt, 0.0)
 	p.wave = maxf(float(p.wave) - dt, 0.0)
-	# Aus dem Weg!
+	# Aus dem Weg! Wer hupt, bekommt auch im Stand und beim Anrollen Platz.
 	var flee := Vector3.ZERO
+	if tr.horn and tv < 4.0 and tr.forward_speed() > -0.5:
+		vel = -tr.global_basis.z * 4.0
+		vel.y = 0.0
+		tv = maxf(vel.length(), 1.0)
 	if tv > 0.8:
 		var fw := vel / tv
 		var ahead := rel.dot(fw)

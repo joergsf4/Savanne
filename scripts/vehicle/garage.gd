@@ -28,7 +28,7 @@ const BASE := {
 	"lamps": Vector3(0.6, 0.6, -2.2), "dial": 140.0, "rev_top": 5000.0,
 	# Was hineinpasst: Fahrgast-Aufträge und Personen, Lieferungen und Gewicht
 	"rides": 1, "people": 5, "loads": 1, "cargo": 700.0, "share": false,
-	"best": [], "pace": 1.0, "calm": 1.0, "sound": [1.0, 1.0, "engine"],
+	"best": [], "pace": 1.0, "calm": 1.0, "sound": [1.0, 1.0, "engine"], "horn": 1.0,
 }
 
 const CARS := {
@@ -48,7 +48,7 @@ const CARS := {
 		"eye_hood": Vector3(0, 1.02, -0.42), "eye": Vector3(0, 1.30, 0.16), "look": -0.26, "cam": [5.2, 5.2, 5.2],
 		"lamps": Vector3(0.05, 0.68, -0.72), "dial": 160.0, "rev_top": 10000.0,
 		"rides": 1, "people": 1, "loads": 1, "cargo": 100.0, "share": true,
-		"best": ["medicine", "light"], "pace": 1.12, "sound": [1.0, 0.85, "engine_bike"],
+		"best": ["medicine", "light"], "pace": 1.12, "sound": [1.0, 0.85, "engine_bike"], "horn": 1.34,
 	},
 	"safari": {
 		"name": "Safariwagen", "short": "Safariwagen", "cost": 1400, "rep": 20,
@@ -61,7 +61,7 @@ const CARS := {
 		"driver": Vector3(-0.4, 0.74, -0.08), "seats": [Vector3(0.4, 0.74, -0.08), Vector3(0.42, 0.96, 0.86), Vector3(-0.42, 0.96, 0.86), Vector3(0.42, 1.14, 1.68), Vector3(-0.42, 1.14, 1.68), Vector3(0.0, 1.14, 1.68)],
 		"pet": Vector3(0.12, 0.04, 0.03), "pet_turn": 0.0, "beds": [Vector3(0, 0.66, 2.10)], "eye_hood": Vector3(0, 1.14, -1.02), "eye": Vector3(-0.38, 1.235, -0.12), "cam": [7.9, 8.9, 11.6],
 		"lamps": Vector3(0.6, 0.6, -2.38), "rides": 1, "people": 6, "loads": 1, "cargo": 150.0,
-		"best": ["safari"], "pace": 0.95, "calm": 0.62, "sound": [0.96, 1.0, "engine"],
+		"best": ["safari"], "pace": 0.95, "calm": 0.62, "sound": [0.96, 1.0, "engine"], "horn": 0.94,
 	},
 	"pickup": {
 		"name": "Pickup", "short": "Pickup", "cost": 1600, "rep": 25,
@@ -74,7 +74,7 @@ const CARS := {
 		"driver": Vector3(-0.4, 0.74, -0.075), "seats": [Vector3(0.4, 0.74, -0.075)],
 		"beds": [Vector3(0, 0.62, 1.02), Vector3(0, 0.62, 1.96)], "eye_hood": Vector3(0, 1.12, -1.02), "eye": Vector3(-0.38, 1.235, -0.115), "cam": [7.9, 8.9, 11.6],
 		"lamps": Vector3(0.62, 0.55, -2.36), "rides": 1, "people": 1, "loads": 2, "cargo": 1100.0,
-		"best": ["delivery", "trailer"], "pace": 1.0, "sound": [1.08, 1.0, "engine"],
+		"best": ["delivery", "trailer"], "pace": 1.0, "sound": [1.08, 1.0, "engine"], "horn": 1.06,
 	},
 	"bus": {
 		"name": "Kleinbus", "short": "Kleinbus", "cost": 1800, "rep": 30,
@@ -90,7 +90,7 @@ const CARS := {
 		"driver": Vector3(-0.40, 0.72, -1.22), "seats": [Vector3(0.45, 0.70, -0.32), Vector3(-0.45, 0.70, -0.32), Vector3(0.45, 0.70, 0.50), Vector3(-0.45, 0.70, 0.50), Vector3(0.0, 0.70, 0.50), Vector3(0.40, 0.72, -1.22)],
 		"beds": [Vector3(0, 0.42, 1.55)], "eye_hood": Vector3(0, 1.20, -1.95), "eye": Vector3(-0.38, 1.215, -1.26), "cam": [7.8, 7.8, 7.8],
 		"lamps": Vector3(0.6, 0.42, -2.22), "rides": 2, "people": 8, "loads": 1, "cargo": 300.0,
-		"best": ["passenger"], "pace": 0.98, "sound": [1.18, 0.9, "engine"],
+		"best": ["passenger"], "pace": 0.98, "sound": [1.18, 0.9, "engine"], "horn": 1.18,
 	},
 	"berge": {
 		"name": "Bergetruck", "short": "Bergetruck", "cost": 3000, "rep": 45,
@@ -106,7 +106,7 @@ const CARS := {
 		"driver": Vector3(-0.40, 1.18, -1.72), "seats": [Vector3(0.40, 1.18, -1.72)],
 		"beds": [Vector3(0, 0.90, 1.62)], "eye_hood": Vector3(0, 1.66, -2.70), "eye": Vector3(-0.38, 1.675, -1.76), "cam": [9.6, 10.6, 13.0],
 		"lamps": Vector3(0.72, 0.48, -2.72), "dial": 120.0, "rev_top": 4000.0, "rides": 1, "people": 1, "loads": 1, "cargo": 1500.0,
-		"best": ["winch", "offroad"], "pace": 0.78, "sound": [0.70, 1.25, "engine"],
+		"best": ["winch", "offroad"], "pace": 0.78, "sound": [0.70, 1.25, "engine"], "horn": 0.62,
 	},
 }
 

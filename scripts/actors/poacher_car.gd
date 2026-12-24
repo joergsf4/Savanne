@@ -37,8 +37,8 @@ func setup(w: WorldGen, pts: PackedVector2Array, pos: Vector3, sd: int) -> void:
 	add_child(cs)
 	add_child(_hull)
 	_hull.add_child(model())
-	_dust = _cloud(Color(0.88, 0.74, 0.56, 0.42), Vector3(0, 0.3, 2.0), 45 if Game.small else 90, 3.4, 4.0)
-	_steam = _cloud(Color(0.95, 0.95, 0.94, 0.26), Vector3(0, 1.0, -1.6), 12 if Game.small else 22, 2.8, 2.6)
+	_dust = cloud(self, Color(0.88, 0.74, 0.56, 0.42), Vector3(0, 0.3, 2.0), 45 if Game.small else 90, 3.4, 4.0)
+	_steam = cloud(self, Color(0.95, 0.95, 0.94, 0.26), Vector3(0, 1.0, -1.6), 12 if Game.small else 22, 2.8, 2.6)
 	for x: float in [-0.36, 0.36]:
 		var p := Models.bust(sd + int(x > 0.0) * 4, "poacher")
 		p.position = Vector3(x, 0.92, -0.15)
@@ -98,7 +98,8 @@ func drop_crate() -> void:
 	b.reset_physics_interpolation()
 
 
-func _cloud(col: Color, at: Vector3, n: int, life: float, grow: float) -> GPUParticles3D:
+## Staubfahne oder Dampf hinter einem Wagen
+static func cloud(host: Node3D, col: Color, at: Vector3, n: int, life: float, grow: float) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.amount = n
 	p.lifetime = life
@@ -135,7 +136,7 @@ func _cloud(col: Color, at: Vector3, n: int, life: float, grow: float) -> GPUPar
 	q.material = TruckEffects._soft_material()
 	p.draw_pass_1 = q
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(p)
+	host.add_child(p)
 	return p
 
 

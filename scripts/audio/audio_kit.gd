@@ -13,6 +13,7 @@ var _p: Dictionary = {}
 var _one: Dictionary = {}
 var _todo: Dictionary = {}   ## Name -> Callable, die den Klang berechnet
 var _space: Array[AudioStreamPlayer3D] = []
+var _horn_raw := PackedFloat32Array()
 var _rattle_t := 0.0
 var _tick_t := 0.0
 var _bird_t := 4.0
@@ -28,7 +29,7 @@ func _ready() -> void:
 	it = self
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for q: Array in [["engine", _engine], ["engine_bike", _single], ["load", _load_layer], ["gravel", _gravel], ["soft", _noise.bind(1.4, 0.07, 1.3)], ["wet", _wet], ["wind", _noise.bind(2.5, 0.03, 2.2)],
-			["skid", _noise.bind(1.0, 0.45, 0.35)], ["night", _crickets], ["cicada", _cicadas], ["winch", _whir]]:
+			["skid", _noise.bind(1.0, 0.45, 0.35)], ["night", _crickets], ["cicada", _cicadas], ["winch", _whir], ["horn", _horn]]:
 		_loop(q[0], q[1])
 	# Klänge im Raum, als Schleife an einem Objekt
 	_todo["raider"] = func() -> AudioStreamWAV: return _wav(_raider(), true)
@@ -39,6 +40,8 @@ func _ready() -> void:
 	_todo["step"] = _tune.bind([587.0, 784.0], 0.08)
 	_todo["success"] = _tune.bind([523.0, 659.0, 784.0, 1046.0], 0.12)
 	_todo["radio"] = _tune.bind([1200.0, 900.0, 1200.0, 900.0], 0.07)
+	_todo["honk"] = _toot.bind(1.12)
+	_todo["honk_low"] = _toot.bind(0.62)
 	_todo["click"] = _shot.bind([[700.0, 0.35]], 0.06, 60.0)
 	# Schichten: Beginn, Dauer, Frequenz von, bis, Pegel, Abklingen, Rauschen (0 Ton, 1 Rauschband)
 	var kits := {
@@ -209,6 +212,7 @@ func _process(dt: float) -> void:
 	_ground(v, dt)
 	_mix("wind", 0.05 + clampf((v - 30.0) / 230.0, 0.0, 0.28), 0.8 + v / 200.0)
 	_mix("skid", clampf((truck.avg_slip - 1.0) / 14.0, 0.0, 0.28), 0.7)
+	_mix("horn", 0.30 if truck.horn else 0.0, float(truck.spec.horn))
 	var w := truck.winch
 	_mix("winch", 0.16 if w.attached and absf(w.in_reel) > 0.1 else 0.0, 1.0 - 0.35 * w.tension / w.max_force())
 	_body(v, dt)
@@ -360,6 +364,34 @@ func _load_layer() -> PackedFloat32Array:
 			band += 0.34 * (x - lo - 0.75 * band)
 			o[(k * pulse + i) % n] += (band * (exp(-t * 130.0) * 1.15 + 0.10) + sin(TAU * 880.0 * t) * exp(-t * 210.0) * 0.20) * a * 0.55
 	return o
+
+
+## Zweiklanghupe: zwei Membranen, etwas rau und leicht gegeneinander verstimmt. Eine Sekunde
+## enthält ganze Schwingungen, deshalb läuft sie ohne Knacken im Kreis.
+func _horn() -> PackedFloat32Array:
+	if not _horn_raw.is_empty():
+		return _horn_raw
+	var o := PackedFloat32Array()
+	o.resize(RATE)
+	for i in RATE:
+		var t := float(i) / RATE
+		var s := 0.0
+		for f: float in [392.0, 494.0]:
+			for h in 7:
+				s += sin(TAU * f * (h + 1) * t + h * 0.7) * [0.55, 0.62, 0.50, 0.30, 0.22, 0.12, 0.08][h]
+		o[i] = tanh(s * 0.9) * (0.60 + 0.05 * sin(TAU * 49.0 * t))
+	_horn_raw = o
+	return o
+
+
+## Dieselbe Hupe, kurz angetippt, für den Gegenverkehr
+func _toot(pitch: float) -> AudioStreamWAV:
+	var src := _horn()
+	var o := PackedFloat32Array()
+	o.resize(int(0.42 * RATE))
+	for i in o.size():
+		o[i] = src[int(i * pitch)] * minf(1.0, i / 200.0) * minf(1.0, (o.size() - i) / 900.0)
+	return _wav(o, false)
 
 
 ## Einzylindrig rauer Motor des Fluchtwagens: drei Zündungen, ungleich

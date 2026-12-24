@@ -22,6 +22,7 @@ var lead_dir := Vector3.FORWARD
 var lead_v := 0.0
 var _rng := RandomNumberGenerator.new()
 var _hoof_t := 0
+var _alarm := 0.0             ## so lange schreckt die Hupe noch
 var _dust: GPUParticles3D
 
 
@@ -30,6 +31,7 @@ func setup(w: WorldGen, k: String, pos: Vector3, n: int, sd: int) -> void:
 	kind = k
 	home = pos
 	_rng.seed = sd
+	Game.honked.connect(_hear)
 	for i in n:
 		var a := _rng.randf() * TAU
 		var p := pos + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(2.0, 6.0 + n * 1.6)
@@ -101,6 +103,25 @@ func _spread(a: Dictionary) -> void:
 				b.wait = 0.10 + d * 0.022 + _rng.randf() * 0.25
 
 
+## Hupe: wer frei lebt, läuft weg. Getriebene Tiere machen nur ein paar schnelle Schritte.
+func _hear(from: Vector3) -> void:
+	if lead != Vector3.INF:
+		return
+	if goal == Vector3.INF:
+		if nearest(from) < 100.0:
+			_alarm = 2.5
+		return
+	for a in animals:
+		var out := (a.pos as Vector3) - from
+		out.y = 0.0
+		if out.length() < 42.0:
+			var g := goal - (a.pos as Vector3)
+			g.y = 0.0
+			a.dir = (out.normalized() + g.normalized() * 0.6).normalized()
+			a.want = 3.4
+			a.t = 1.4
+
+
 func _process(dt: float) -> void:
 	dt = minf(dt, 0.1)
 	var tr := Game.truck
@@ -114,10 +135,11 @@ func _process(dt: float) -> void:
 		_march(dt, tp)
 		return
 	var driven := goal != Vector3.INF
+	_alarm = maxf(_alarm - dt, 0.0)
 	var fast: float = SPEED[kind]
 	var tv := tr.linear_velocity.length()
 	# Wer langsam fährt, darf näher heran.
-	var scare := 17.0 if driven else (16.0 + clampf(tv * 3.2, 0.0, 45.0)) * float(NERVES.get(kind, 1.0)) * calm
+	var scare := 17.0 if driven else (16.0 + clampf(maxf(tv * 3.2, 52.0 if _alarm > 0.0 else 0.0), 0.0, 52.0 if _alarm > 0.0 else 45.0)) * float(NERVES.get(kind, 1.0)) * calm
 	var mean := Vector3.ZERO
 	for a in animals:
 		if a.flee:

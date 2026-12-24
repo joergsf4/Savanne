@@ -318,6 +318,11 @@ func road_dist(x: float, z: float) -> float:
 	return lerpf(lerpf(road_d[k], road_d[k + 1], fx - i), lerpf(road_d[k + N], road_d[k + N + 1], fx - i), fz - j)
 
 
+## 0 Piste, 1 Fahrspur
+func road_kind(x: float, z: float) -> int:
+	return road_k[clampi(roundi((z + HALF) / CELL), 0, N - 1) * N + clampi(roundi((x + HALF) / CELL), 0, N - 1)]
+
+
 ## Fahrbahn einer fertigen Brücke an dieser Stelle: Höhe der Bohlen, -INF wenn dort keine ist
 func deck_at(x: float, z: float) -> float:
 	for d in decks:

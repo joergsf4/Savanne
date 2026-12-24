@@ -43,7 +43,7 @@ func input(g := 0.0, b := 0.0, s := 0.0, h := 0.0) -> void:
 ## Teile: stand, shake, hill, turn. Ohne Angabe laufen alle nacheinander.
 func run() -> void:
 	var a := OS.get_cmdline_user_args()
-	for part: String in ["stand", "shake", "hill", "turn", "trailer", "brems", "gelaende"]:
+	for part: String in ["stand", "shake", "hill", "turn", "trailer", "schlingern", "brems", "gelaende"]:
 		if a.size() < 2 or a[1] == part:
 			await call("_" + part)
 
@@ -289,6 +289,41 @@ func _trailer() -> void:
 		truck.reset_to(truck.global_position + Vector3(30, 0.3, 20), 1.2)
 		await ticks(240)
 		runner.check(tl.gap() < 0.02, "%s: nach dem Umsetzen Spiel %.3f m" % [m[0], tl.gap()])
+		truck.detach_trailer()
+		tl.queue_free()
+
+
+## Schlingern anregen: Lenkstöße bei Tempo auf Gras. Der Anhänger muss sich beruhigen und unten bleiben.
+func _schlingern() -> void:
+	for m: Array in [["goats", 220.0, 90.0, 0.55], ["bricks", 850.0, 70.0, 0.55], ["steel", 900.0, 90.0, 0.55], ["goats", 220.0, 70.0, 1.0]]:
+		await setup(WorldGen.Surf.GRASS)
+		input()
+		await ticks(60)
+		truck.attach_trailer(m[0], m[1])
+		var tl := truck.trailer
+		await ticks(300)
+		var y0 := tl.global_position.y
+		_push(m[2])
+		tl.linear_velocity = truck.linear_velocity
+		tl._prev_v = tl.linear_velocity
+		for w in tl.wheels:
+			w.omega = float(m[2]) / 3.6 / TruckWheel.R
+		await ticks(60)
+		var hop := 0.0
+		var lean := 1.0
+		var early := 0.0
+		var late := 0.0
+		for i in 1080:
+			input(clampf((float(m[2]) - truck.speed_kmh()) * 0.12, 0.0, 1.0), 0.0, sin(i * TAU / 110.0) * float(m[3]) if i < 330 else 0.0)
+			await ticks(1)
+			var yaw := absf((-truck.global_basis.z).signed_angle_to(-tl.global_basis.z, Vector3.UP))
+			hop = maxf(hop, tl.global_position.y - y0)
+			lean = minf(lean, tl.global_basis.y.y)
+			if i < 400:
+				early = maxf(early, yaw)
+			elif i > 800:
+				late = maxf(late, yaw)
+		runner.check(hop < 0.35 and lean > 0.90 and late < maxf(early * 0.6, 0.14), "%s, %.0f km/h: schlingert bis %.0f Grad, danach %.0f, hüpft %.2f m, Neigung %.0f Grad" % [m[0], m[2], rad_to_deg(early), rad_to_deg(late), hop, rad_to_deg(acos(lean))])
 		truck.detach_trailer()
 		tl.queue_free()
 

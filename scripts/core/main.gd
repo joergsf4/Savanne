@@ -23,6 +23,7 @@ var _load_label: Label
 var _load_bar: ProgressBar
 var _save := {}
 var radio: CarRadio
+var traffic: Traffic
 var _settlements: Array[Settlement] = []
 var _place := {}
 var attract_on := not Game.auto_test   ## Vorführung im Titel nach kurzer Ruhe
@@ -320,6 +321,9 @@ func _build() -> void:
 			hud.fade_banner()
 		else:
 			hud.banner(q.title, [Quest.say(q.steps[0].text)] as Array[String]))
+	traffic = Traffic.new()
+	root.add_child(traffic)
+	traffic.setup(world, truck, qm)
 	cam = ChaseCamera.new()
 	cam.truck = truck
 	root.add_child(cam)

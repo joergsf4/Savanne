@@ -1,6 +1,6 @@
 class_name TouchPad
 extends Control
-## Bedienung mit den Fingern: links Lenkrad, rechts Pedale, oben Pause, Karte und „Auto“.
+## Bedienung mit den Fingern: links Lenkrad und Hupe, rechts Pedale, oben Pause, Karte und „Auto“.
 ## „Auto“ klappt die seltenen Schalter auf. Was gerade hilft, erscheint von selbst über den Pedalen.
 ## Wischen auf der freien Fläche dreht die Kamera, die Hinweistafel des HUD ist antippbar.
 
@@ -11,7 +11,7 @@ const INK := Color(0.13, 0.08, 0.04, 0.55)
 const TOP := [["pause", "map", "tools"]]
 const TOOLS := [["lights", "locks", "drive_mode"], ["journal", "radio", "camera"]]
 const OPEN_S := 6.0            ## danach klappt die Leiste von selbst zu
-const NAMES := {"pause": "Pause", "map": "Karte", "journal": "Buch", "camera": "Kamera", "radio": "Radio", "drive_mode": "Antrieb", "locks": "Sperren", "lights": "Licht", "winch": "Winde", "tools": "Auto", "reel_in": "Einziehen", "reel_out": "Nachgeben"}
+const NAMES := {"pause": "Pause", "map": "Karte", "journal": "Buch", "camera": "Kamera", "radio": "Radio", "drive_mode": "Antrieb", "locks": "Sperren", "lights": "Licht", "winch": "Winde", "tools": "Auto", "reel_in": "Einziehen", "reel_out": "Nachgeben", "horn": "Hupe"}
 
 var hud: Hud
 var truck: Truck
@@ -68,7 +68,7 @@ func pedal(role: String) -> Rect2:
 
 ## Alle gerade sichtbaren Knöpfe mit ihrer Fläche
 func buttons() -> Dictionary:
-	var d := {}
+	var d := {"horn": Rect2(268.0, size.y - 98.0, BTN, BTN)}
 	var rows: Array = TOP + TOOLS if open > 0.0 else TOP
 	var none: Array[String] = []
 	if int(truck.spec.locks) == 0:
@@ -304,6 +304,11 @@ func _draw_button(id: String, r: Rect2) -> void:
 		"locks":
 			draw_rect(Rect2(c + Vector2(-9, -2), Vector2(18, 13)), k)
 			draw_arc(c + Vector2(0, -2), 6.5, PI, TAU, 16, k, 2.8, true)
+		"horn":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-4, -4), c + Vector2(8, -11), c + Vector2(8, 11), c + Vector2(-4, 4)]), k)
+			draw_rect(Rect2(c + Vector2(-13, -4), Vector2(8, 8)), k)
+			for a: float in [6.0, 11.0]:
+				draw_arc(c + Vector2(8, 0), a, -0.7, 0.7, 10, k, 2.2, true)
 		"winch":
 			draw_line(c + Vector2(0, -13), c + Vector2(0, -1), k, 2.6, true)
 			draw_arc(c + Vector2(-1, 5), 7.0, -PI * 0.4, PI, 16, k, 3.2, true)

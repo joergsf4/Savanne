@@ -3,13 +3,13 @@
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p out/log
 touch out/.gdignore
-[ $# -eq 0 ] && set -- parse drive world quests game pad touch audio race fahrzeuge flotte piste hitch fauna dorf hof radio attract duo rast einstieg aufbau bruecke
+[ $# -eq 0 ] && set -- parse drive world quests game pad touch audio race fahrzeuge flotte piste hitch fauna dorf hof radio attract duo rast einstieg aufbau bruecke verkehr
 godot --headless --path . --import >/dev/null 2>&1
 jobs=()
 export TEST_LIMIT=150      # unter Volllast läuft alles etwa halb so schnell
 for t in "$@"; do
   case $t in
-    drive) for p in stand shake hill turn trailer brems "gelaende mud80" "gelaende mud100" "gelaende sand75" "gelaende sand100" "gelaende hill16" "gelaende hill20" "gelaende hill24"; do jobs+=("drive $p"); done ;;
+    drive) for p in stand shake hill turn trailer schlingern brems "gelaende mud80" "gelaende mud100" "gelaende sand75" "gelaende sand100" "gelaende hill16" "gelaende hill20" "gelaende hill24"; do jobs+=("drive $p"); done ;;
     quests) for p in delivery,winch medicine,passenger breakdown,animal trailer patrol/0 patrol/1 patrol/2 festnahme/0 festnahme/1 festnahme/2 jagd search,project safari/0 safari/1 safari/2 kombi,scheu garage gebiet offroad schule stellen_mud stellen_sand stellen_hill wendung,sterne; do jobs+=("quests $p"); done ;;
     fahrzeuge) jobs+=("fahrzeuge regeln"); for k in gelaende motorrad safari pickup bus berge; do jobs+=("fahrzeuge $k"); done ;;
     flotte) for k in motorrad safari pickup bus berge; do for p in delivery,winch,medicine,passenger breakdown animal/0 animal/1 animal/2 trailer patrol/0 patrol/1 patrol/2 search,project safari/0 safari/1 safari/2 offroad; do jobs+=("quests $p 11 $k"); done; done ;;
@@ -19,6 +19,7 @@ for t in "$@"; do
     world) jobs+=("world 7" "world 14 8" "world 20 15") ;;
     aufbau) for p in "logik" "platz 0 4" "platz 4 8" "platz 8 12" "platz 12 16" "platz 16 20" "bau 0" "bau 1" "bau 2" "bau 3" "bau 4" "bau 5" "bau 6" "bau 7" "bau 8" "bau 9" "bau 10" "bau 11" "bau 12" "bau 2 7 pickup" "bau 3 7 pickup" "bau 2 7 bus" "bau 3 7 bus" "bau 2 12 safari" "bau 3 12 safari" "bau 2 12 berge" "bau 3 12 berge" "bau 2 5 motorrad" "bau 3 5 motorrad"; do jobs+=("aufbau $p"); done ;;
     bruecke) for k in motorrad safari pickup bus berge gelaende; do for b in 0 1; do jobs+=("bruecke 3 $k $b"); done; done; jobs+=("bruecke 12 gelaende 0" "bruecke 7 berge 1" "bruecke 3 laden" "bruecke 9 laden") ;;
+    verkehr) for p in "begegnung 3" "begegnung 7" "sperre 3" "sperre 5" "sperre 9" "strecken 3" "strecken 12" "ablauf 3" "hupe 3"; do jobs+=("verkehr $p"); done ;;
     dorf) for p in 3 7; do jobs+=("dorf $p"); done ;;
     *) jobs+=("$t") ;;
   esac
