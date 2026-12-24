@@ -13,6 +13,7 @@ var map: MapView
 var audio: AudioKit
 var skip_title := false
 var _ui := CanvasLayer.new()
+var _resting := false
 var _overlay: Control
 var _thread: Thread
 var _growing := false          ## Weltaufbau im Browser, ohne Thread
@@ -47,6 +48,11 @@ func _ready() -> void:
 	if Game.small:
 		add_child(Quality.new())
 		attract_on = false        # zweite Welt im Speicher: nur auf Wunsch
+	elif not Game.auto_test:
+		add_child(Quality.new())
+	if not Game.small and DisplayServer.screen_get_scale() >= 1.8:
+		# Bei so feinen Bildpunkten reicht zweifache Kantenglättung
+		get_viewport().msaa_3d = Viewport.MSAA_2X
 	if not skip_title:
 		_title()
 
@@ -431,12 +437,46 @@ func _near_place() -> void:
 
 
 func open_place(p: Dictionary) -> void:
+	if _resting:
+		return
 	var m := PlaceMenu.new()
 	_ui.add_child(m)
 	m.setup(p)
 	m.closed.connect(_close_overlay)
+	m.rest.connect(rest_until)
 	_overlay = m
 	get_tree().paused = true
+
+
+## Im Ort rasten: Bild dunkel, Uhr vor auf h, Bild wieder hell
+func rest_until(h: float) -> void:
+	if _resting:
+		return
+	_resting = true
+	_close_overlay()
+	get_tree().paused = true
+	var cover := ColorRect.new()
+	cover.color = Color(0.02, 0.02, 0.04, 0.0)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.process_mode = Node.PROCESS_MODE_ALWAYS
+	_ui.add_child(cover)
+	var tw := cover.create_tween()
+	tw.tween_property(cover, "color:a", 1.0, 0.45)
+	await tw.finished
+	if h <= Game.clock:
+		Game.day += 1
+	Game.clock = h
+	get_tree().call_group("village_life", "_settle")
+	get_tree().paused = false
+	# Hinter dem dunklen Bild rechnen Himmel und Wolken neu
+	await get_tree().create_timer(0.7).timeout
+	tw = cover.create_tween()
+	tw.tween_property(cover, "color:a", 0.0, 0.7)
+	Game.toast("Guten Morgen. Tag %d" % Game.day if h < 12.0 else "Die Nacht bricht an")
+	Game.save_game()
+	await tw.finished
+	cover.queue_free()
+	_resting = false
 
 
 func open_journal() -> void:
@@ -451,6 +491,8 @@ func open_journal() -> void:
 
 
 func open_pause() -> void:
+	if _resting:
+		return
 	var m := GameMenu.new()
 	_ui.add_child(m)
 	if Game.touch:

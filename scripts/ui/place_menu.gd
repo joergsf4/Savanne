@@ -3,6 +3,7 @@ extends Control
 ## Fenster an jedem Ort: Aufträge, Tanken, Reparatur, Verbesserungen.
 
 signal closed
+signal rest(hour: float)      ## bis zu dieser Stunde warten
 
 var place: Dictionary
 var _v: VBoxContainer
@@ -73,6 +74,12 @@ func _fill() -> void:
 		var amt := minf(need, Game.money / rate)
 		var rb := _wide(right, "Auto ist in Ordnung" if need < 1.0 else "Reparieren: +%d %% für %d Münzen" % [int(amt), int(ceilf(amt * rate))], _repair.bind(amt, rate))
 		rb.disabled = amt < 1.0
+	var dark := DayCycle.is_dark()
+	var hurry := Game.quests.running.any(func(q: Quest) -> bool: return q.time_left > 0.0)
+	right.add_child(UiKit.label("Rasten", 22))
+	var to := DayCycle.MORNING if dark else DayCycle.EVENING
+	var wb := _wide(right, "Ein eiliger Auftrag läuft, keine Zeit zum Rasten" if hurry else "Bis zum Morgen warten (7 Uhr)" if dark else "Bis zur Nacht warten (20 Uhr)", func() -> void: rest.emit(to))
+	wb.disabled = hurry
 	if garage:
 		right.add_child(UiKit.label("Fahrschule", 22))
 		_wide(right, "Üben: 4L, Sperren und Winde", _school)

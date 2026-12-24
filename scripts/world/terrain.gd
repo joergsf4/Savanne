@@ -3,6 +3,7 @@ extends Node3D
 ## Zeigt die Karte: Chunks mit LOD, Kollision, Vegetation, Gras und Wasser.
 
 const CH := 64                 ## Rasterzellen je Chunk
+const FLAT := 22.0            ## Kacheln mit weniger Höhenunterschied werfen keinen Schatten
 const GT := 32.0               ## Kantenlänge einer Graskachel
 const VIS := {"acacia": 1700.0, "baobab": 1900.0, "deadtree": 900.0, "termite": 550.0, "rock": 750.0, "bush": 640.0, "palm": 1100.0, "reed": 460.0}
 ## Bis zu diesen Abständen (zur Mitte der Gruppe) gilt die nahe und die mittlere Fernstufe
@@ -60,6 +61,8 @@ func setup(w: WorldGen) -> void:
 					lo = minf(lo, h)
 					hi = maxf(hi, h)
 			mi.custom_aabb = AABB(Vector3(0, lo - 8, 0), Vector3(size, hi - lo + 12, size))
+			if hi - lo < FLAT:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
 			_chunks.append({"n": mi, "c": mi.position + Vector3(size * 0.5, (lo + hi) * 0.5, size * 0.5), "l": 3})
 	for m: ShaderMaterial in [_leaf, _shrub, _reeds]:

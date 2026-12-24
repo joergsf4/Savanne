@@ -21,7 +21,7 @@ const HELP := [
 	["2H, 4H, 4L (Untersetzung)", "D-Pad hoch", "1"],
 	["Differenzialsperren", "D-Pad runter", "2"],
 	["Automatik / manuell", "D-Pad rechts", "3"],
-	["Licht", "D-Pad links", "H"],
+	["Licht: Abblendlicht, Fernlicht, aus", "D-Pad links", "H"],
 	["Radio: an, nächster Sender (halten: aus)", "L3 (linker Stick)", "B"],
 	["Tagebuch", "R3 (rechter Stick)", "T"],
 	["Nächstes Ziel (mehrere Aufträge)", "im Tagebuch", "Q"],

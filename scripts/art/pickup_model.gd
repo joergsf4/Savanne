@@ -227,7 +227,7 @@ func _hoop() -> void:
 		t.cyl(Vector3(sx * 0.42, 1.60, 0.56), Vector3(sx * 0.42, 1.68, 0.56), 0.014, 0.014, BLACK, 6)
 		t.cyl(Vector3(sx * 0.42, 1.74, 0.60), Vector3(sx * 0.42, 1.74, 0.52), 0.060, 0.092, BLACK, 16)
 		c.ring(Vector3(sx * 0.42, 1.74, 0.517), Vector3.BACK, 0.090, 0.008, CHROME, 18)
-		_lens("head").cyl(Vector3(sx * 0.42, 1.74, 0.522), Vector3(sx * 0.42, 1.74, 0.505), 0.086, 0.064, Color(1.0, 0.92, 0.66), 16)
+		_lens("far").cyl(Vector3(sx * 0.42, 1.74, 0.522), Vector3(sx * 0.42, 1.74, 0.505), 0.086, 0.064, Color(1.0, 0.92, 0.66), 16)
 	for i in 9:
 		t.cyl(Vector3(-0.60 + i * 0.15, DECK + 0.40, 0.61), Vector3(-0.60 + i * 0.15, 1.57, 0.60), 0.008, 0.008, BLACK, 5)
 	t.cyl(Vector3(-0.80, 1.24, 0.60), Vector3(0.80, 1.24, 0.60), 0.014, 0.014, BLACK, 6)

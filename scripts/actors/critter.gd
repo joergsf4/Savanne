@@ -18,6 +18,10 @@ var flap := 1.0               ## Schlagstärke
 var yawn := 0.0
 var busy := false             ## Vogel pickt gerade
 var _far := MeshInstance3D.new()
+var _proxy := MeshInstance3D.new()
+var _casters: Array[GeometryInstance3D] = []
+var _slim := false
+var _slim_at := 40.0       ## ab hier wirft das Fernmodell den Schatten, bei großen Tieren später
 var _t := 0.0
 var _ph := 0.0
 var _wing := 0.0
@@ -123,6 +127,8 @@ func setup(k: String, s: Dictionary) -> void:
 			m.visible = false
 		if p.get("close", false):
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			_casters.append(m)
 		if p.has("fine"):
 			_fine.append([m, p.mesh, p.fine])
 	for i in 4:
@@ -153,6 +159,7 @@ func setup(k: String, s: Dictionary) -> void:
 	_u0 = sqrt(_leg * 9.8)
 	_mid = sp.mid
 	_near = sp.near
+	_slim_at = minf(_near * 0.5, 60.0)
 	_near2 = sp.get("close", 40.0)
 	_lid0 = sp.get("lid", 0.3)
 	if sp.type == "quad":
@@ -185,6 +192,11 @@ func setup(k: String, s: Dictionary) -> void:
 	_far.mesh = sp.far
 	_far.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_far)
+	_proxy.mesh = sp.far
+	_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	_proxy.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_proxy.visible = false
+	add_child(_proxy)
 	scale = Vector3.ONE * float(sp.scale)
 	set_range(500.0)
 	set_seed(randi())
@@ -208,6 +220,7 @@ func set_range(end: float) -> void:
 	for p: Node3D in part.values():
 		(p as MeshInstance3D).visibility_range_end = n
 	_far.visibility_range_begin = n
+	_proxy.visibility_range_end = n
 	_far.visibility_range_end = maxf(end, n + 1.0)
 
 
@@ -241,6 +254,7 @@ func tick(dt: float, v: float, focus := Vector3.INF) -> void:
 	if cam != null:
 		var d := cam.global_position.distance_to(global_position)
 		detail = d < _near + 6.0
+		_slim_shadow(sp.type == "quad" and lie < 0.05 and _graze < 0.3 and d > _slim_at - (3.0 if _slim else 0.0))
 		if (d < _near2) != _close:
 			_close = not _close
 			_set_close()
@@ -257,6 +271,16 @@ func tick(dt: float, v: float, focus := Vector3.INF) -> void:
 			_croc(dt, v)
 		"meerkat":
 			_meerkat(dt, focus)
+
+
+## Weiter weg wirft ein einziges einfaches Modell den Schatten statt vieler Einzelteile
+func _slim_shadow(on: bool) -> void:
+	if on == _slim:
+		return
+	_slim = on
+	_proxy.visible = on
+	for m: GeometryInstance3D in _casters:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 ## Augen, Nüstern, Lider und Zehen nur aus der Nähe

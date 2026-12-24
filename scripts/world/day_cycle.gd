@@ -3,10 +3,15 @@ extends Node3D
 ## Sonne, Himmel, Nebel und Umgebungslicht nach Uhrzeit (Game.clock in Stunden).
 
 const MIN_PER_DAY := 28.0
+const MORNING := 7.0          ## so weit dreht das Warten im Ort die Uhr vor
+const EVENING := 20.0
+## Die Lichtquelle rückt nur in Schritten weiter (Grad): Bei jeder Drehung rutscht das Raster der
+## Schattenkarte über den Boden, laufend gedreht flimmern alle Schattenkanten
+const STEP := 0.5
 # Stunde: [oben, Horizont, Sonnenfarbe, Sonnenstärke, Umgebung, Saum um die Sonne, Bodenreflex]
 const KEYS := [
-	[0.0, Color(0.02, 0.04, 0.12), Color(0.09, 0.14, 0.27), Color(0.55, 0.68, 1.0), 0.85, 2.60, Color(0.1, 0.12, 0.2), Color(0.07, 0.08, 0.12)],
-	[4.6, Color(0.05, 0.09, 0.25), Color(0.22, 0.24, 0.42), Color(0.58, 0.66, 1.0), 0.70, 2.70, Color(0.45, 0.28, 0.34), Color(0.10, 0.10, 0.15)],
+	[0.0, Color(0.02, 0.04, 0.12), Color(0.09, 0.14, 0.27), Color(0.55, 0.68, 1.0), 0.16, 1.15, Color(0.1, 0.12, 0.2), Color(0.07, 0.08, 0.12)],
+	[4.6, Color(0.05, 0.09, 0.25), Color(0.22, 0.24, 0.42), Color(0.58, 0.66, 1.0), 0.20, 1.60, Color(0.45, 0.28, 0.34), Color(0.10, 0.10, 0.15)],
 	[5.4, Color(0.12, 0.19, 0.42), Color(0.58, 0.42, 0.50), Color(0.78, 0.68, 0.90), 0.45, 2.10, Color(0.80, 0.36, 0.28), Color(0.12, 0.10, 0.13)],
 	[6.3, Color(0.27, 0.40, 0.66), Color(0.96, 0.72, 0.56), Color(1.0, 0.71, 0.48), 1.15, 0.85, Color(1.0, 0.56, 0.24), Color(0.36, 0.23, 0.17)],
 	[8.0, Color(0.20, 0.45, 0.78), Color(0.90, 0.84, 0.72), Color(1.0, 0.88, 0.70), 1.52, 0.72, Color(1.0, 0.80, 0.50), Color(0.46, 0.32, 0.20)],
@@ -14,9 +19,9 @@ const KEYS := [
 	[16.0, Color(0.18, 0.42, 0.75), Color(0.92, 0.82, 0.66), Color(1.0, 0.87, 0.67), 1.62, 0.72, Color(1.0, 0.78, 0.45), Color(0.48, 0.33, 0.20)],
 	[17.8, Color(0.24, 0.30, 0.58), Color(1.0, 0.68, 0.46), Color(1.0, 0.77, 0.55), 1.45, 0.90, Color(1.0, 0.44, 0.14), Color(0.38, 0.27, 0.20)],
 	[18.7, Color(0.16, 0.20, 0.48), Color(0.86, 0.46, 0.42), Color(1.0, 0.62, 0.48), 0.62, 1.75, Color(1.0, 0.36, 0.18), Color(0.26, 0.18, 0.20)],
-	[19.3, Color(0.08, 0.14, 0.36), Color(0.34, 0.32, 0.54), Color(0.66, 0.68, 1.0), 0.65, 2.70, Color(0.62, 0.30, 0.34), Color(0.13, 0.12, 0.18)],
-	[20.0, Color(0.02, 0.04, 0.12), Color(0.09, 0.14, 0.27), Color(0.55, 0.68, 1.0), 0.85, 2.60, Color(0.1, 0.12, 0.2), Color(0.07, 0.08, 0.12)],
-	[24.0, Color(0.02, 0.04, 0.12), Color(0.09, 0.14, 0.27), Color(0.55, 0.68, 1.0), 0.85, 2.60, Color(0.1, 0.12, 0.2), Color(0.07, 0.08, 0.12)],
+	[19.3, Color(0.08, 0.14, 0.36), Color(0.34, 0.32, 0.54), Color(0.66, 0.68, 1.0), 0.26, 2.10, Color(0.62, 0.30, 0.34), Color(0.13, 0.12, 0.18)],
+	[20.0, Color(0.02, 0.04, 0.12), Color(0.09, 0.14, 0.27), Color(0.55, 0.68, 1.0), 0.16, 1.15, Color(0.1, 0.12, 0.2), Color(0.07, 0.08, 0.12)],
+	[24.0, Color(0.02, 0.04, 0.12), Color(0.09, 0.14, 0.27), Color(0.55, 0.68, 1.0), 0.16, 1.15, Color(0.1, 0.12, 0.2), Color(0.07, 0.08, 0.12)],
 ]
 
 var env := Environment.new()
@@ -25,6 +30,7 @@ var _sky := ShaderMaterial.new()
 var _clouds := Clouds.new()
 var _night := NightSky.new()
 var _t := 0.0
+var _lit := Vector3.ZERO      ## Richtung, aus der die Schatten gerade fallen
 ## WebGL addiert das Sonnenlicht erst nach der Farbumrechnung, deshalb wirkt es dort stärker
 var _gl := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
@@ -68,8 +74,7 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 260.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_blur = 0.8
-	sun.light_angular_distance = 0.5
+	sun.shadow_blur = 1.2
 	sun.shadow_normal_bias = 1.5
 	if _gl:
 		env.adjustment_contrast = 1.06
@@ -123,7 +128,10 @@ func apply() -> void:
 	var light := dir if not night else Vector3(-dir.x, maxf(-dir.y, 0.25), -dir.z).normalized()
 	if not night:
 		light.y = maxf(light.y, 0.09)
-	sun.look_at_from_position(light.normalized() * 100.0, Vector3.ZERO, Vector3.UP if absf(light.y) < 0.98 else Vector3.RIGHT)
+	light = light.normalized()
+	if _lit == Vector3.ZERO or _lit.angle_to(light) > deg_to_rad(STEP):
+		_lit = light
+		sun.look_at_from_position(light * 100.0, Vector3.ZERO, Vector3.UP if absf(light.y) < 0.98 else Vector3.RIGHT)
 	sun.light_color = col
 	sun.light_energy = lerpf(a[4], b[4], t)
 	env.ambient_light_energy = lerpf(a[5], b[5], t)
@@ -131,8 +139,8 @@ func apply() -> void:
 	if _gl:
 		# Nachts braucht die Browser-Darstellung mehr Licht und weniger Farbe
 		var deep := 1.0 - smoothstep(4.8, 6.0, h) if h < 12.0 else smoothstep(18.6, 20.0, h)
-		sun.light_energy *= lerpf(0.36, 0.62, deep)
-		env.ambient_light_energy *= lerpf(1.3, 2.1, deep)
+		sun.light_energy *= lerpf(0.36, 1.25, deep)
+		env.ambient_light_energy *= lerpf(1.3, 5.0, deep)
 		env.adjustment_saturation = lerpf(1.04, 0.82, deep)
 	env.fog_light_color = hor.lerp(top, 0.18)
 	var dark := 1.0 - smoothstep(5.2, 6.3, h) if h < 12.0 else smoothstep(18.2, 19.3, h)

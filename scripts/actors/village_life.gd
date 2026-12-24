@@ -81,6 +81,7 @@ func setup(s: Settlement) -> void:
 	_flash.light_energy = 0.0
 	add_child(_flash)
 	_make_grid()
+	add_to_group("village_life")
 	_settle()
 
 

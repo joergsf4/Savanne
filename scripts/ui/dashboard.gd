@@ -120,7 +120,7 @@ func _update(k: float) -> void:
 		rope.value = 0.0
 	for g: Gauge in [speed, rev, fuel, state, rope]:
 		g.lit = truck.lights
-	var ls := [d.mode_name(), d.mode != Drivetrain.Mode.H2, d.lock, truck.lights, truck.in_hand > 0.1, int(truck.spec.locks)]
+	var ls := [d.mode_name(), d.mode != Drivetrain.Mode.H2, d.lock, int(truck.lights) + int(truck.high), truck.in_hand > 0.1, int(truck.spec.locks)]
 	if ls != _lamp_state:
 		_lamp_state = ls
 		_lamps.queue_redraw()
@@ -132,7 +132,7 @@ func _draw_lamps() -> void:
 		[_lamp_state[0], _lamp_state[1], Color(0.55, 0.90, 0.50)],
 		["M", _lamp_state[2] > 0, UiKit.GOLD],
 		["H", _lamp_state[2] > 1, UiKit.GOLD],
-		["", _lamp_state[3], Color(0.50, 0.78, 1.0)],
+		["", _lamp_state[3] > 0, Color(0.36, 0.62, 1.0) if _lamp_state[3] > 1 else Color(0.50, 0.90, 0.55)],
 		["P", _lamp_state[4], Color(1.0, 0.36, 0.24)],
 	]
 	for i in l.size():
@@ -149,7 +149,7 @@ func _draw_lamps() -> void:
 			_lamps.draw_arc(c + Vector2(1, 0), 5.5, -PI * 0.5, PI * 0.5, 12, col, 2.0, true)
 			_lamps.draw_line(c + Vector2(1, -5.5), c + Vector2(1, 5.5), col, 2.0, true)
 			for y: float in [-4.0, 0.0, 4.0]:
-				_lamps.draw_line(c + Vector2(-2, y), c + Vector2(-7, y + 1.0), col, 1.6, true)
+				_lamps.draw_line(c + Vector2(-2, y), c + Vector2(-7, y + (0.0 if _lamp_state[3] > 1 else 2.0)), col, 1.6, true)
 		else:
 			var s: String = l[i][0]
 			var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x

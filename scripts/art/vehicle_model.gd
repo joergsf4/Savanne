@@ -57,14 +57,15 @@ var _radio_lit: StandardMaterial3D
 var _radio_txt: Array[Label3D] = []
 var _needles: Dictionary = {}
 var _kits: Dictionary = {}
-var _lenses: Dictionary = {}      ## head, tail, rev, amber, dash: je ein Baukasten
+var _lenses: Dictionary = {}      ## head, far, tail, rev, amber, dash: je ein Baukasten
 var _glow: Dictionary = {}        ## dazu das leuchtende Material
 var _panes := MeshKit.new()
+var high := false                 ## Fernlicht an
 
 
 func _init() -> void:
 	_panes.jitter = 0.0
-	for q: Array in [["head", Color(1.0, 0.90, 0.68)], ["tail", Color(1.0, 0.06, 0.03)], ["rev", Color(1.0, 0.97, 0.90)], ["amber", Color(1, 0.5, 0.1)], ["dash", Color(1.0, 0.62, 0.28)]]:
+	for q: Array in [["head", Color(1.0, 0.90, 0.68)], ["far", Color(1.0, 0.93, 0.76)], ["tail", Color(1.0, 0.06, 0.03)], ["rev", Color(1.0, 0.97, 0.90)], ["amber", Color(1, 0.5, 0.1)], ["dash", Color(1.0, 0.62, 0.28)]]:
 		_glow[q[0]] = _emissive(Color.WHITE, q[1])
 	_build()
 	for kind: String in _kits:
@@ -341,7 +342,7 @@ func _front_lamps() -> void:
 		var hp := Vector3(sx * 0.465, 0.545, -1.995)
 		h.cyl(hp, hp + Vector3(0, 0, -0.016), 0.117, 0.095, LENS, 18)
 		h.cyl(hp + Vector3(0, 0, -0.016), hp + Vector3(0, 0, -0.027), 0.095, 0.045, LENS, 18)
-		h.cyl(Vector3(sx * 0.25, 0.80, -2.185), Vector3(sx * 0.25, 0.80, -2.200), 0.088, 0.066, Color(1.0, 0.92, 0.66), 16)
+		_lens("far").cyl(Vector3(sx * 0.25, 0.80, -2.185), Vector3(sx * 0.25, 0.80, -2.200), 0.088, 0.066, Color(1.0, 0.92, 0.66), 16)
 		h.cyl(Vector3(sx * 0.735, 0.47, -2.005), Vector3(sx * 0.735, 0.47, -2.015), 0.032, 0.026, LENS, 10)
 		am.cyl(Vector3(sx * 0.735, 0.60, -2.005), Vector3(sx * 0.735, 0.60, -2.018), 0.044, 0.036, AMBER, 12)
 		am.bevel(Vector3(sx * 0.866, 0.785, -0.94), Vector3(0.014, 0.034, 0.07), 0.004, AMBER)
@@ -773,7 +774,8 @@ func animate(left_f: float, right_f: float, left_r: float, right_r: float, accel
 
 
 func set_lamps(on: bool, brake: float, reverse: bool, dark: bool) -> void:
-	(_glow.head as StandardMaterial3D).emission_energy_multiplier = 4.5 if on else 0.0
+	(_glow.head as StandardMaterial3D).emission_energy_multiplier = (7.0 if high else 4.5) if on else 0.0
+	(_glow.far as StandardMaterial3D).emission_energy_multiplier = 7.0 if on and high else 0.0
 	(_glow.tail as StandardMaterial3D).emission_energy_multiplier = 4.0 if brake > 0.05 else (1.1 if on else 0.0)
 	(_glow.rev as StandardMaterial3D).emission_energy_multiplier = 2.5 if reverse else 0.0
 	(_glow.dash as StandardMaterial3D).emission_energy_multiplier = 0.55 if on or dark else 0.0

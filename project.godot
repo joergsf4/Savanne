@@ -26,7 +26,7 @@ common/physics_interpolation=true
 
 [rendering]
 anti_aliasing/quality/msaa_3d=2
-environment/ssao/quality=2
+environment/ssao/quality=1
 textures/default_filters/anisotropic_filtering_level=3
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/size.web=2048

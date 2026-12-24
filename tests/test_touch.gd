@@ -227,6 +227,9 @@ func run() -> void:
 	t.lights = false
 	var clock := Game.clock
 	Game.clock = 20.0
+	await wait(6)
+	runner.check(t.lights, "In der Dunkelheit geht das Licht von selbst an")
+	t.lights = false
 	t.fuel = 6.0
 	t.condition = 30.0
 	pad._help = 5.0

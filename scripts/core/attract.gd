@@ -13,8 +13,8 @@ const SCENES := [
 	["_giraffes", 16.7, 14.0],
 	["_cockpit", 17.35, 12.0],
 	["_sunset", 17.95, 16.0],
+	["_lions", 18.6, 12.5],
 	["_campfire", 19.1, 15.0],
-	["_lions", 19.9, 12.5],
 	["_stars", 20.8, 14.0],
 ]
 const SEEDS: Array[int] = [3, 7, 11]

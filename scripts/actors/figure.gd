@@ -8,6 +8,7 @@ enum { DROP, LEAN, TWIST, ROLL, HX, HY, AL, ALZ, EL, AR, ARZ, ER, LL, KL, LR, KR
 	SX, Z0, Y0, F0, X0, Z1, Y1, F1, X1, S0, S1, W0, W1, V0, V1, COUNT }
 ## SX Hüfte seitlich; je Fuß Z/Y/X und Neigung F; S Ellbogen nach außen, W/V Handgelenk vor und seitlich
 
+const SLIM := 28.0                            ## ab hier wirft das Fernmodell den Schatten
 const ARM := Folk.FORE + 0.01                 ## Ellbogen bis Handteller
 const PALM := Vector3(0, -ARM, 0)
 const LEG2 := 2.0 * Folk.THIGH * Folk.SHIN
@@ -53,12 +54,16 @@ var _gest := 0                                ## Geste im Stehen; beim Reden: h�
 var _was := 0
 var _wait := 2.0
 var _far := MeshInstance3D.new()
+var _proxy := MeshInstance3D.new()
+var _casters: Array[GeometryInstance3D] = []
+var _slim := false
 var _hand := MeshInstance3D.new()
 var _load := MeshInstance3D.new()
 var _look := Vector2.ZERO
 var _glance := Vector2.ZERO
 var _glance_t := 0.0
 var _near := 75.0
+var _body0 := 0.0
 var _rs := 1
 # Eigenart je Person
 var _kid := false
@@ -128,6 +133,10 @@ func setup(sd: int, role := "") -> void:
 		part[p.n] = m
 		m.visibility_range_end = FACE if p.get("face", false) else _near
 		m.visible = not p.get("hidden", false)
+		if p.get("face", false):
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			_casters.append(m)
 	_body = part.Body
 	_head = part.Head
 	_skirt = part.get("Skirt")
@@ -157,6 +166,13 @@ func setup(sd: int, role := "") -> void:
 	_far.visibility_range_begin = _near
 	_far.visibility_range_end = 380.0
 	add_child(_far)
+	_proxy.mesh = sp.far
+	_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	_proxy.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_proxy.visible = false
+	add_child(_proxy)
+	_proxy.visibility_range_end = _near
+	_body0 = _body.position.y
 	add_child(_hand)
 	_head.add_child(_load)
 	_load.position = Vector3(0, 0.275, 0)
@@ -185,6 +201,16 @@ func hold(in_hand := "", head := "") -> void:
 		_load.mesh = Folk.prop(head) if head != "" else null
 
 
+## Weiter weg wirft ein einziges einfaches Modell den Schatten statt vieler Einzelteile
+func _slim_shadow(on: bool) -> void:
+	if on == _slim:
+		return
+	_slim = on
+	_proxy.visible = on
+	for m: GeometryInstance3D in _casters:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
 ## Eigener Zufall, damit der des Spiels unberührt bleibt
 func _rand(a: float, b: float) -> float:
 	_rs = _rs * 48271 % 2147483647
@@ -201,6 +227,8 @@ func tick(dt: float, v: float, focus := Vector3.INF) -> void:
 	if not detail:
 		_fresh = true
 		return
+	# Wer sitzt oder liegt, behält seinen eigenen Schatten
+	_slim_shadow(away > (SLIM - 3.0 if _slim else SLIM) and _body.position.y > _body0 * 0.85)
 	var size := scale.y
 	v /= size
 	_since += dt

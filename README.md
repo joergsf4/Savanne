@@ -41,6 +41,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 - Unterwegs kommen Funksprüche mit Notfällen herein.
 - Das goldene Dreieck im Kompass zeigt zum Ziel. Muss etwas in der Savanne gefunden werden (Vermisste, Pannen, Tiere, Lager, Schlammlöcher), zeigt die Karte nur ein Suchgebiet, und der Kompass führt bis an dessen Rand. Wer dort lange vergeblich sucht, bekommt ein kleineres Gebiet. Erst nach dem Fund wird die Stelle angezeigt.
 - Im Tagebuch stehen die laufenden Aufträge mit ihren Schritten, offene Aufträge bekannter Orte und alles Vergangene mit Status. Offene Aufträge lassen sich dort direkt annehmen.
+- Nachts ist es wirklich dunkel. Das Licht geht in der Dämmerung von selbst an, noch einmal drücken schaltet das Fernlicht dazu. Wer lieber bei Tag fährt, wartet in jedem Ort unter „Rasten“ bis zum Morgen (7 Uhr), am Tag auch bis zur Nacht (20 Uhr). Nur mit einem eiligen Auftrag geht das nicht.
 - Diesel ist an den Zapfsäulen (Werkstatt und zwei Tankstellen, Symbol auf der Karte) am billigsten. Bei Reserve zeigt der Kompass den Weg dorthin.
 - Fracht und Fahrgäste mögen kein Gerüttel. Wer langsam fährt, bekommt den vollen Lohn.
 - Ein Zeitlimit gibt es nur bei medizinischen Aufträgen. Wer zu spät kommt, hilft trotzdem noch, verdient aber weniger.
@@ -72,7 +73,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 | 2H, 4H, 4L | D-Pad hoch | 1 |
 | Differenzialsperren | D-Pad runter | 2 |
 | Automatik / manuell | D-Pad rechts | 3 |
-| Licht | D-Pad links | H |
+| Licht: Abblendlicht, Fernlicht, aus | D-Pad links | H |
 | Kamera | Y | C |
 | Autoradio: an, nächster Sender (halten: aus) | L3 (linker Stick) | B |
 | Tagebuch | R3 (rechter Stick) | T |

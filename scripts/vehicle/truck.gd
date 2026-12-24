@@ -83,6 +83,8 @@ var condition := 100.0
 var extra_mass := 0.0
 var steer := 0.0
 var lights := false
+var high := false             ## Fernlicht
+var _was_dark := false
 var jolt := 0.0                  ## nur Stöße vom Boden, fürs Rütteln im Gamepad
 var shake := 0.0                 ## geglättete Erschütterung (m/s²)
 var accel := Vector3.ZERO
@@ -103,6 +105,8 @@ var _parts: Array[Node3D] = []
 var _shapes: Array[CollisionShape3D] = []
 var fx_node: TruckEffects
 var _spots: Array[SpotLight3D] = []
+var _spill := SpotLight3D.new()     ## breiter Schein vor und neben dem Wagen
+var _back := SpotLight3D.new()      ## Rücklicht, beim Zurücksetzen weiß
 var _query := PhysicsRayQueryParameters3D.new()
 var _reversing := false
 var _brake_free := true
@@ -177,16 +181,22 @@ func _ready() -> void:
 	add_child(fx_node)
 	for sx: float in [-1.0, 1.0]:
 		var l := SpotLight3D.new()
-		l.rotation.x = -0.07
-		l.spot_range = 75.0
-		l.spot_angle = 32.0
-		l.spot_attenuation = 0.8
-		l.light_energy = 9.0
 		l.light_color = Color(1.0, 0.92, 0.74)
 		l.shadow_enabled = sx > 0.0
 		l.visible = false
 		add_child(l)
 		_spots.append(l)
+	_spill.spot_range = 30.0
+	_spill.spot_angle = 74.0
+	_spill.spot_attenuation = 1.2
+	_spill.light_energy = 7.0
+	_spill.light_color = Color(1.0, 0.90, 0.72)
+	_spill.rotation.x = -0.35
+	_back.spot_angle = 62.0
+	_back.rotation = Vector3(-0.30, PI, 0)
+	for l: SpotLight3D in [_spill, _back]:
+		l.visible = false
+		add_child(l)
 	winch = Winch.new()
 	winch.truck = self
 	add_child(winch)
@@ -219,6 +229,11 @@ func _dress() -> void:
 		_vis.append(piv)
 	for i in 2:
 		_spots[i].position = (spec.lamps as Vector3) * Vector3(-1.0 if i == 0 else 1.0, 1, 1)
+	_spill.position = (spec.lamps as Vector3) * Vector3(0, 1, 1) + Vector3(0, 0.25, -0.1)
+	var z := 0.0
+	for b: Array in spec.boxes:
+		z = maxf(z, (b[1] as Vector3).z + (b[0] as Vector3).z * 0.5)
+	_back.position = Vector3(0, 0.75, z + 0.25)
 	seat_node.position = spec.seats[0]
 	load_node.position = spec.beds[0]
 	fx_node.fit()
@@ -244,6 +259,8 @@ func become(k: String) -> void:
 		winch.detach()
 	detach_trailer()
 	lights = false
+	high = false
+	_was_dark = false
 	pushing = 0.0
 	_apply_spec(k)
 	if is_node_ready():
@@ -319,8 +336,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		Game.sfx("switch")
 		Game.toast(["Sperren offen", "Mittendifferenzial gesperrt", "Mitte und Hinterachse gesperrt"][dt_train.lock])
 	elif e.is_action_pressed("lights"):
-		lights = not lights
+		# aus, Abblendlicht, Fernlicht
+		high = lights and not high
+		lights = high or not lights
 		Game.sfx("switch")
+		Game.toast("Fernlicht" if high else "Abblendlicht" if lights else "Licht aus")
 	elif e.is_action_pressed("auto_manual"):
 		dt_train.auto = not dt_train.auto
 		_reversing = false
@@ -708,7 +728,14 @@ func _process(dt: float) -> void:
 	model.turn(steer)
 	model.animate(_rise[0], _rise[1], _rise[2], _rise[3], global_basis.inverse() * accel, odometer)
 	model.set_dials(speed_kmh() / float(spec.dial), dt_train.rpm() / float(spec.rev_top) if dt_train.running else 0.0, fuel / tank_size(), condition / 100.0, Game.clock)
-	model.set_lamps(lights, maxf(wheels[0].brake / (BRAKE_FRONT * mk), 0.0) if in_brake > 0.03 and not _reversing or in_gas > 0.03 and _reversing else 0.0, _reversing and in_brake > 0.03, DayCycle.is_dark())
+	var night := DayCycle.is_dark()
+	if night != _was_dark:
+		# In der Dämmerung schaltet sich das Licht von selbst ein und am Morgen aus
+		_was_dark = night
+		lights = night
+		high = false
+	model.high = high
+	model.set_lamps(lights, maxf(wheels[0].brake / (BRAKE_FRONT * mk), 0.0) if in_brake > 0.03 and not _reversing or in_gas > 0.03 and _reversing else 0.0, _reversing and in_brake > 0.03, night)
 	var v := speed_kmh()
 	if wade > 0.15:
 		washed = move_toward(washed, 1.0, dt * 0.6)
@@ -719,6 +746,17 @@ func _process(dt: float) -> void:
 	VehicleModel.set_dirt(dirt, washed)
 	for l in _spots:
 		l.visible = lights
+		l.rotation.x = -0.035 if high else -0.075
+		l.spot_range = 170.0 if high else 85.0
+		l.spot_angle = 27.0 if high else 34.0
+		l.spot_attenuation = 0.55 if high else 0.75
+		l.light_energy = 26.0 if high else 14.0
+	_spill.visible = lights
+	var rev := _reversing and in_brake > 0.03
+	_back.visible = (lights or rev) and night
+	_back.light_color = Color(1.0, 0.96, 0.88) if rev else Color(1.0, 0.10, 0.05)
+	_back.light_energy = 5.0 if rev else (0.6 if in_brake > 0.03 else 0.12)
+	_back.spot_range = 20.0 if rev else 5.0
 
 
 func reset_to(p: Vector3, yaw: float) -> void:
