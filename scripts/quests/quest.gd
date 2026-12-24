@@ -8,10 +8,11 @@ extends RefCounted
 ##   pull   Objekt mit der Winde bewegen                         ent, road|dist
 ##   calm   sich einem Tier langsam nähern                       ent, r
 ##   herd   Herde zum Ziel treiben                               ent, pos, r
-##   photo  ruhig neben einer Wildherde halten                   herd, r
+##   shoot  Gäste fotografieren, solange die Tiere ruhig bleiben  herd, r, tight, dur
+##   photo  wie act neben einer Wildherde (alte Spielstände)     herd, r
 ## step.do enthält Aktionen beim Abschluss: [["load", {...}], ["unload"], ["remove", id], ["say", text], ["timer", s]]
 
-const FIELDS := ["kind", "title", "text", "place", "steps", "idx", "reward", "rep", "time_left", "late", "cargo", "entities", "thanks"]
+const FIELDS := ["kind", "title", "text", "place", "steps", "idx", "reward", "rep", "time_left", "late", "cargo", "entities", "thanks", "extra", "combo"]
 
 var kind := ""
 var title := ""
@@ -26,6 +27,20 @@ var late := false
 var cargo := {}
 var entities: Array = []
 var thanks := "Vielen Dank!"
+var extra := ""                ## Herkunft: intro, night, project, mate (passt zum Ziel), board
+var combo := false             ## war zusammen mit einem anderen Auftrag unterwegs
+
+# Nur zur Laufzeit
+var nodes: Dictionary = {}     ## Objekte dieses Auftrags
+var hold := 0.0
+var stress := 0.0
+var grace := 0.0               ## Schonzeit beim Anschleichen
+var upset := 0.0               ## so lange sind die Tiere noch unruhig
+var prompt := ""
+var action := ""
+var mark: Node3D               ## Ring und Pfeil am Ziel
+var mark_key := ""
+var arrow: MeshInstance3D
 
 
 func step() -> Dictionary:
@@ -42,5 +57,26 @@ func to_dict() -> Dictionary:
 static func from_dict(d: Dictionary) -> Quest:
 	var q := Quest.new()
 	for f: String in FIELDS:
-		q.set(f, d[f])
+		if d.has(f):
+			q.set(f, d[f])
 	return q
+
+
+## Was der Auftrag im Auto belegt: seat, bed, hitch; work = Arbeit vor Ort.
+## Die Jagd mit den Wildhütern verträgt nichts daneben.
+func slots() -> Array[String]:
+	var out: Array[String] = []
+	var loads: Array = [] if cargo.is_empty() else [cargo]
+	for s: Dictionary in steps:
+		if s.t in ["pull", "herd"] and not "work" in out:
+			out.append("work")
+		for a: Array in s.get("do", []):
+			if a[0] == "load":
+				loads.append(a[1])
+	for c: Dictionary in loads:
+		if c.has("crew"):
+			return ["seat", "bed", "hitch", "work"]
+		var k := "hitch" if c.has("trailer") else ("seat" if c.get("people", false) and c.get("model", "") != "antelope" else "bed")
+		if not k in out:
+			out.append(k)
+	return out

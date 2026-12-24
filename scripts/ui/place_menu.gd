@@ -37,14 +37,17 @@ func _fill() -> void:
 	var left := _column(cols, 540.0)
 	var right := _column(cols, 440.0)
 	left.add_child(UiKit.label("Schwarzes Brett", 22))
-	if Game.quests.active != null:
-		var task := Game.quests.task_at(place)
-		if task != "":
-			_wide(left, "%s\n%s" % [task, Game.quests.active.title], _task, 540.0)
-		left.add_child(UiKit.label("Erst den laufenden Auftrag beenden: %s" % Game.quests.active.title, 18))
-	else:
-		for q in Game.quests.offers_for(place):
-			_wide(left, "%s: %s\n%s\nLohn bis %d Münzen" % [QuestFactory.LABELS[q.kind], q.title, q.text, Game.quests.pay_of(q)], _take.bind(q), 540.0)
+	var qm := Game.quests
+	for q in qm.tasks_at(place):
+		_wide(left, "%s\n%s" % [q.step().prompt, q.title], _task.bind(q), 540.0)
+	if not qm.running.is_empty():
+		left.add_child(UiKit.label(_aboard(), 16, UiKit.GREEN))
+	for q in qm.offers_for(place):
+		var no := qm.why_not(q)
+		var head := "Gleiches Ziel, " if q.extra == "mate" else ""
+		var pay := int(qm.pay_of(q) * (QuestManager.COMBO if no == "" and not qm.running.is_empty() else 1.0))
+		var ob := _wide(left, "%s%s: %s\n%s\n%s" % [head, QuestFactory.LABELS[q.kind], q.title, q.text, "Lohn bis %d Münzen" % pay if no == "" else no + "."], _take.bind(q), 540.0)
+		ob.disabled = no != ""
 	_well(left)
 	right.add_child(UiKit.label("Versorgung", 22))
 	var garage: bool = place.kind == "garage"
@@ -112,9 +115,23 @@ func _wide(p: Node, text: String, f: Callable, w := 440.0) -> Button:
 	return b
 
 
-func _task() -> void:
-	if Game.quests.do_task():
-		closed.emit()
+## Was schon mitfährt und was noch frei ist
+func _aboard() -> String:
+	var full := Game.quests.used()
+	var free: Array[String] = []
+	for k: Array in [["seat", "Sitze"], ["bed", "Ladefläche"], ["hitch", "Anhängerkupplung"]]:
+		if not full.has(k[0]):
+			free.append(k[1])
+	var on := Game.quests.running.map(func(q: Quest) -> String: return q.title)
+	return "Unterwegs: %s.\n%s" % [", ".join(on), "Noch frei: %s. Zusammen bringt jeder Auftrag 15 %% mehr." % ", ".join(free) if not free.is_empty() and Game.quests.running.size() < QuestManager.MAX_RUN else "Mehr passt nicht ins Auto."]
+
+
+func _task(q: Quest) -> void:
+	if Game.quests.do_task(q):
+		if Game.quests.tasks_at(place).is_empty():
+			closed.emit()
+		else:
+			_fill()
 
 
 func _take(q: Quest) -> void:

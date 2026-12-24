@@ -573,6 +573,14 @@ func show_crew(n: int) -> void:
 		seat_node.add_child(p)
 
 
+## Reisegruppe: eine Person vorn, die anderen auf der Rückbank
+func show_guests(seeds: Array) -> void:
+	for i in seeds.size():
+		var p := Models.bust(int(seeds[i]))
+		p.position = Vector3.ZERO if i == 0 else Vector3(-0.05 - 0.75 * (i - 1), -0.03, 0.74)
+		seat_node.add_child(p)
+
+
 ## Festgenommene sitzen hinten im Auto.
 func show_caught(i: int, sd: int) -> void:
 	var p := Person.new()

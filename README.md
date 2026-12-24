@@ -32,12 +32,14 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 
 - An jedem Ort steht ein Schwarzes Brett. Im Ort anhalten und **A** drücken: Aufträge, Tanken, an Werkstatt und Rangerstation auch Reparatur. Umbauten gibt es in der Werkstatt.
 - Die ersten drei Aufträge sind zum Üben: Wasser liefern, einen Baumstamm mit der Winde wegziehen, einen Heuanhänger bringen. Danach wechselt der Aushang jeden Tag.
+- Aufträge kombinieren: Bis zu drei laufen zugleich, solange der Platz reicht. Es gibt einmal Fahrgäste, einmal Ladefläche und einmal Anhänger; zwei Aufträge mit Fahrgästen gehen also nicht zusammen. Am Brett hängt oft etwas mit demselben Ziel. Wer kombiniert fährt, bekommt 15 % Zuschlag. Der Einsatz mit den Wildhütern braucht das leere Auto. **Q** (oder die Zeile im HUD antippen) wechselt das Ziel, im Tagebuch geht es auch.
+- Fotosafari: Touristen zu zwei oder drei Tierplätzen fahren. Die Anzeige sagt, wie nah es sein muss und wie schnell es höchstens sein darf. Im Stand wird fotografiert, von nahem gibt es mehr Lohn. Laufen die Tiere weg, sinkt die Laune der Gäste; dann abwarten und leiser wiederkommen.
 - Dorfprojekt: Ein Dorf nach dem anderen baut einen Brunnen mit Windrad. Ziegel, Wasser und Holz sind Aufträge am Schwarzen Brett, Pumpe und Windrad kosten eine Spende von 250 Münzen im Ortsmenü. Der Bau wächst sichtbar mit, am Ende feiert das Dorf und zahlt künftig 10 % mehr Lohn.
 - Abends wird manchmal jemand vermisst. Das Lagerfeuer leuchtet weit, bei Tag verrät es der Rauch.
 - Impfrunde: eine Ärztin mit Kühlbox durch bis zu drei Dörfer fahren und zurückbringen.
 - Unterwegs kommen Funksprüche mit Notfällen herein.
 - Das goldene Dreieck im Kompass zeigt zum Ziel. Suchgebiete sind auf der Karte als Kreis markiert.
-- Im Tagebuch stehen der laufende Auftrag mit seinen Schritten, offene Aufträge bekannter Orte und alles Vergangene mit Status. Offene Aufträge lassen sich dort direkt annehmen.
+- Im Tagebuch stehen die laufenden Aufträge mit ihren Schritten, offene Aufträge bekannter Orte und alles Vergangene mit Status. Offene Aufträge lassen sich dort direkt annehmen.
 - Diesel ist an den Zapfsäulen (Werkstatt und zwei Tankstellen, Symbol auf der Karte) am billigsten. Bei Reserve zeigt der Kompass den Weg dorthin.
 - Fracht und Fahrgäste mögen kein Gerüttel. Wer langsam fährt, bekommt den vollen Lohn.
 - Ein Zeitlimit gibt es nur bei medizinischen Aufträgen. Wer zu spät kommt, hilft trotzdem noch, verdient aber weniger.
@@ -68,6 +70,7 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 | Kamera | Y | C |
 | Autoradio: an, nächster Sender (halten: aus) | L3 (linker Stick) | B |
 | Tagebuch | R3 (rechter Stick) | T |
+| Nächstes Ziel (bei mehreren Aufträgen) | Tagebuch | Q oder Tab |
 | Karte / Pause | View / Menu | M / Esc |
 
 ## Aufbau

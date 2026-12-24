@@ -61,6 +61,23 @@ func center() -> Vector3:
 	return c
 
 
+## Abstand zum nächsten Tier
+func nearest(p: Vector3) -> float:
+	var d := INF
+	for a in animals:
+		d = minf(d, WorldGen.flat_dist(a.pos, p))
+	return d
+
+
+func fleeing() -> bool:
+	return animals.any(func(a: Dictionary) -> bool: return a.flee)
+
+
+## So schnell (km/h) darf der Wagen in diesem Abstand sein, ohne sie zu erschrecken
+func top_speed(d: float) -> float:
+	return maxf((d * 0.85 / (float(NERVES.get(kind, 1.0)) * calm) - 16.0) / 3.2 * 3.6, 0.0)
+
+
 func _apply(a: Dictionary, dt := 1.0) -> void:
 	var node: Critter = a.node
 	var s := node.scale

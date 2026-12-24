@@ -473,6 +473,8 @@ func _on_finished(q: Quest, pay: int, quality: float) -> void:
 	var l: Array[String] = [q.thanks, "Lohn: %d von %d Münzen, Ansehen %d" % [pay, q.reward, Game.rep]]
 	if quality < 0.95:
 		l.append("Unterwegs hat es ganz schön gerumpelt (%d %%)." % int(quality * 100))
+	if q.combo:
+		l.append("Kombiniert gefahren: 15 % Zuschlag.")
 	hud.banner("Geschafft!", l)
 
 

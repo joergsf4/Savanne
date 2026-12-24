@@ -201,6 +201,14 @@ func _compass() -> void:
 		draw_circle(gc, 14, Color(0.13, 0.08, 0.04, 0.75), true, -1.0, true)
 		UiKit.draw_pump(self, gc, 8.0, col)
 		_txt(gc + Vector2(-50, 32), UiKit.dist(Vector2(g.x, g.z).length()), 14, col, HORIZONTAL_ALIGNMENT_CENTER, 100)
+	for oq in quests.running:
+		# Die übrigen Ziele klein, damit man sie auf dem Weg mitnehmen kann
+		var op := quests.target_pos(oq)
+		if oq == quests.active or op == Vector3.INF:
+			continue
+		var od := op - truck.global_position
+		var ox := clampf(wrapf(atan2(od.x, -od.z) - head, -PI, PI) / 1.25, -1, 1) * (w * 0.5 - 14)
+		draw_circle(o + Vector2(w * 0.5 + ox, 41), 5.0, Color(UiKit.PAPER, 0.85), true, -1.0, true)
 	var t := quests.target_pos()
 	if t != Vector3.INF:
 		var d := t - truck.global_position
@@ -244,11 +252,12 @@ func _quest() -> void:
 		if _step_t <= 0.0:
 			_quest_small(q, st, at, w, th)
 			return
-	var k := _room(at, w, 72.0 + th + extra)
+	var k := _room(at, w, 72.0 + th + extra + _others_h())
 	_zoom(at, k)
 	_box(Rect2(o, Vector2(w, 72 + th + extra)))
 	_txt(o + Vector2(14, 62 + th + extra), "%s     Schritt %d von %d" % ["Antippen: Tagebuch" if Game.touch else Game.glyph("journal") + " Tagebuch", q.idx + 1, q.steps.size()], 14, Color(1, 1, 1, 0.6))
 	zones.append([Rect2(at, Vector2(w, 72 + th + extra) * k), "journal"])
+	_others(at, w, 72.0 + th + extra, k)
 	_txt(o + Vector2(14, 26), q.title, 18, UiKit.GOLD, HORIZONTAL_ALIGNMENT_LEFT, w - 28)
 	draw_multiline_string(_font, o + Vector2(14, 50), st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17)
 	var y := 48.0 + th
@@ -262,13 +271,42 @@ func _quest() -> void:
 	_unzoom()
 
 
+func _others_h() -> float:
+	return 40.0 * (quests.running.size() - 1)
+
+
+## Weitere laufende Aufträge, je eine Zeile unter der Tafel; antippen wechselt das Ziel
+func _others(at: Vector2, w: float, y: float, k: float) -> void:
+	var first := true
+	for q in quests.running:
+		if q == quests.active:
+			continue
+		y += 6.0
+		_box(Rect2(0, y, w, 34), Color(0.13, 0.08, 0.04, 0.5))
+		var right := UiKit.dist(WorldGen.flat_dist(quests.target_pos(q), truck.global_position))
+		if q.time_left > 0.0:
+			right = "%d:%02d" % [int(q.time_left) / 60, int(q.time_left) % 60]
+		if first and not Game.touch and not Game.using_pad:
+			right += "   [Q]"
+		first = false
+		var rw := _font.get_string_size(right, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		_txt(Vector2(14, y + 23), q.title, UiKit.fit(q.title, 16, w - rw - 40.0), Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_LEFT, w - rw - 38.0)
+		_txt(Vector2(14, y + 23), right, 15, Color(1, 0.45, 0.3) if q.time_left > 0.0 and q.time_left < 45.0 else UiKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT, w - 28)
+		if not q.cargo.is_empty():
+			var v: float = q.cargo.q
+			draw_rect(Rect2(14, y + 29, (w - 28) * clampf(v, 0, 1), 3), Color(0.55, 0.78, 0.45) if v > 0.6 else Color(0.95, 0.5, 0.25))
+		zones.append([Rect2(at + Vector2(0, y) * k, Vector2(w, 34) * k), "next_goal"])
+		y += 34.0
+
+
 ## Unterwegs reichen Aufgabe, Restzeit und Frachtbalken
 func _quest_small(q: Quest, st: String, at: Vector2, w: float, th: float) -> void:
 	var timed := q.time_left >= 0.0
 	var h := 18.0 + th + (24.0 if timed else 0.0) + (12.0 if not q.cargo.is_empty() else 0.0)
-	var k := _room(at, w, h)
+	var k := _room(at, w, h + _others_h())
 	_zoom(at, k)
 	_box(Rect2(0, 0, w, h), Color(0.13, 0.08, 0.04, 0.5))
+	_others(at, w, h, k)
 	draw_multiline_string(_font, Vector2(14, 25), st, HORIZONTAL_ALIGNMENT_LEFT, w - 28, 17)
 	var y := 13.0 + th
 	if timed:

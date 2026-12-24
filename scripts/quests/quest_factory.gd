@@ -2,14 +2,15 @@ class_name QuestFactory
 extends RefCounted
 ## Baut konkrete Aufträge aus Karte und Zufall. Jede Funktion liefert null, wenn kein Ort passt.
 
-const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol", "search", "project"]
-const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt"}
+const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol", "search", "project", "safari"]
+const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt", "safari": "Fotosafari"}
 const NAMES: Array[String] = ["Amani", "Zuri", "Baraka", "Neema", "Juma", "Asha", "Kito", "Imani", "Tumaini", "Rehema", "Sefu", "Nia"]
 
 var w: WorldGen
 var yards: Dictionary       ## Orts-ID -> Position des Hofs
 var rng := RandomNumberGenerator.new()
 var near := false           ## nur kurze Wege, für die ersten Aufträge
+var dest: Dictionary = {}   ## festes Ziel für Aufträge, die zu einem laufenden passen
 
 
 func _init(world: WorldGen, y: Dictionary) -> void:
@@ -17,22 +18,22 @@ func _init(world: WorldGen, y: Dictionary) -> void:
 	yards = y
 
 
-func offers(place: Dictionary, salt: int) -> Array[Quest]:
+func offers(place: Dictionary, salt: int, n := 3) -> Array[Quest]:
 	rng.seed = hash([w.seed_value, place.id, salt])
-	var pool: Array[String] = ["delivery", "delivery", "passenger", "winch", "breakdown", "animal", "medicine", "trailer", "trailer", "patrol"]
+	var pool: Array[String] = ["delivery", "delivery", "passenger", "winch", "breakdown", "animal", "medicine", "trailer", "trailer", "patrol", "safari", "safari"]
 	match place.kind:
 		"clinic":
 			pool = ["medicine", "medicine", "delivery", "passenger"]
 		"ranger":
-			pool = ["patrol", "patrol", "patrol", "animal", "animal", "passenger", "winch"]
+			pool = ["patrol", "patrol", "patrol", "animal", "animal", "passenger", "winch", "safari", "safari", "safari"]
 		"garage":
-			pool = ["delivery", "breakdown", "winch", "delivery", "passenger", "trailer", "trailer"]
+			pool = ["delivery", "breakdown", "winch", "delivery", "passenger", "trailer", "trailer", "safari"]
 		"fuel":
-			pool = ["breakdown", "breakdown", "delivery", "passenger", "winch", "trailer"]
+			pool = ["breakdown", "breakdown", "delivery", "passenger", "winch", "trailer", "safari"]
 	var out: Array[Quest] = []
 	var used: Array[String] = []
 	for t in 24:
-		if out.size() >= 3:
+		if out.size() >= n:
 			break
 		var k := pool[rng.randi() % pool.size()]
 		if k in used:
@@ -67,6 +68,8 @@ func make(k: String, place: Dictionary, variant := -1) -> Quest:
 			q = _search(place)
 		"project":
 			q = _project(place, maxi(variant, 0))
+		"safari":
+			q = _safari(place, variant)
 	if q != null:
 		q.kind = k
 		q.place = place.id
@@ -104,6 +107,8 @@ func _name() -> String:
 
 
 func _other(place: Dictionary, kind := "") -> Dictionary:
+	if not dest.is_empty() and dest.id != place.id and (kind == "" or dest.kind == kind):
+		return dest
 	var c: Array[Dictionary] = []
 	for p in w.places:
 		if p.id != place.id and (kind == "" or p.kind == kind):
@@ -380,9 +385,7 @@ func _passenger(a: Dictionary, v: int) -> Quest:
 	var q := Quest.new()
 	var b := _other(a)
 	var n := _name()
-	var k := _pick(3, v)
-	if k == 2 and w.herd_spots.is_empty():
-		k = 0
+	var k := _pick(2, v)
 	if k == 1:
 		b = _other(a, "village")
 	var km := _km(a.pos, b.pos)
@@ -399,27 +402,51 @@ func _passenger(a: Dictionary, v: int) -> Quest:
 			q.text = "%s unterrichtet heute in %s. Die Kinder warten schon." % [n, b.name]
 			c.name = "Lehrkraft " + n
 			q.thanks = "Der Unterricht in %s kann beginnen." % b.name
-		_:
-			var labels := {"zebra": "Zebras", "giraffe": "Giraffen", "elephant": "Elefanten", "antelope": "Antilopen", "buffalo": "Büffel", "lion": "Löwen", "rhino": "Nashörner", "wildebeest": "Gnus", "warthog": "Warzenschweine", "ostrich": "Strauße"}
-			var h: Dictionary = w.herd_spots[rng.randi() % w.herd_spots.size()]
-			var an: String = labels[h.kind]
-			q.title = "Fotosafari: %s" % an
-			q.text = "Ein Gast möchte %s fotografieren. Langsam nähern, sonst laufen sie weg." % an
-			c.name = "Safarigast"
-			c.limit = 2.2
-			q.steps = [
-				_load(a, "Gast einsteigen lassen", "Gast %s abholen" % WorldGen.at(a), c),
-				{"t": "photo", "herd": int(h.id), "r": 60.0, "dur": 3.0, "prompt": "Foto machen", "text": "%s finden und in Sichtweite anhalten" % an, "do": [["say", "Klick! Ein wunderbares Bild."]]},
-				_drop(b, "Gast aussteigen lassen", "Gast %s bringen" % WorldGen.to(b)),
-			]
-			q.reward = _pay(_km(a.pos, h.pos) + _km(h.pos, b.pos), 70)
-			q.thanks = "Die Fotos sind großartig geworden."
-			return q
 	q.reward = _pay(km, 45)
 	q.steps = [
 		_load(a, "%s einsteigen lassen" % n, "%s %s abholen" % [n, WorldGen.at(a)], c),
 		_drop(b, "%s aussteigen lassen" % n, "%s %s bringen" % [n, WorldGen.to(b)]),
 	]
+	return q
+
+
+## Reisegruppe zu mehreren Herden fahren: leise heran, anhalten, fotografieren lassen
+func _safari(a: Dictionary, v: int) -> Quest:
+	var labels := {"zebra": "Zebras", "giraffe": "Giraffen", "elephant": "Elefanten", "antelope": "Antilopen", "buffalo": "Büffel", "lion": "Löwen", "rhino": "Nashörner", "wildebeest": "Gnus", "warthog": "Warzenschweine", "ostrich": "Strauße"}
+	var k := _pick(3, v)
+	var left: Array[Dictionary] = w.herd_spots.filter(func(h: Dictionary) -> bool: return w.reachable(h.pos) and (k != 2 or h.kind in ["lion", "rhino", "elephant", "buffalo", "giraffe"]))
+	var tour: Array[Dictionary] = []
+	var here: Vector3 = a.pos
+	var km := 0.0
+	while tour.size() < [2, 3, 1][k] and not left.is_empty():
+		left.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return WorldGen.flat_dist(x.pos, here) < WorldGen.flat_dist(y.pos, here))
+		var h: Dictionary = left[rng.randi_range(0, mini(left.size() - 1, 3))]
+		tour.append(h)
+		km += _km(here, h.pos)
+		here = h.pos
+		left = left.filter(func(x: Dictionary) -> bool: return x.kind != h.kind)
+	if tour.is_empty():
+		return null
+	var b := _other(a)
+	km += _km(here, b.pos)
+	var names := tour.map(func(h: Dictionary) -> String: return labels[h.kind])
+	var list: String = names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " und " + str(names[-1])
+	var q := Quest.new()
+	var close := k == 2
+	var seeds: Array = []
+	for i in (1 if close else 2 + rng.randi() % 2):
+		seeds.append(rng.randi() % 900)
+	q.rep = 9
+	q.title = "Nahaufnahme: %s" % list if close else "Fotosafari: %s" % list
+	q.text = ("Eine Tierfotografin braucht Nahaufnahmen: %s. Fahr ganz langsam heran, sie dürfen nicht weglaufen." if close else "Eine Reisegruppe möchte %s sehen. Leise heranfahren und anhalten. Laufen die Tiere weg, ist die Stimmung dahin.") % list
+	q.steps = [_load(a, "Fotografin einsteigen lassen" if close else "Reisegruppe einsteigen lassen", ("Fotografin %s abholen" if close else "Reisegruppe %s abholen") % WorldGen.at(a),
+		{"name": "Fotografin" if close else "Reisegruppe", "model": "", "mass": 80.0 * seeds.size(), "limit": 2.4, "q": 1.0, "people": true, "guests": seeds})]
+	for i in tour.size():
+		q.steps.append({"t": "shoot", "herd": int(tour[i].id), "r": 30.0 if close else 45.0, "tight": 20.0 if close else 27.0, "dur": 7.0 if close else 5.0,
+			"text": "Leise an die %s heranfahren und anhalten%s" % [names[i], "" if tour.size() == 1 else " (%d von %d)" % [i + 1, tour.size()]]})
+	q.steps.append(_drop(b, "Aussteigen lassen", ("Fotografin %s bringen" if close else "Reisegruppe %s bringen") % WorldGen.to(b)))
+	q.reward = _pay(km, 100 if close else 80 + 25 * tour.size())
+	q.thanks = "Das Titelbild ist im Kasten!" if close else "Was für ein Tag! Die Gäste zeigen allen ihre Bilder."
 	return q
 
 

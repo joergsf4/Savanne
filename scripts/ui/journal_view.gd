@@ -67,9 +67,12 @@ func _pane(p: Node, w: float) -> VBoxContainer:
 
 func _fill(list: VBoxContainer) -> void:
 	var qm := Game.quests
-	list.add_child(UiKit.label("Laufender Auftrag", 19))
+	list.add_child(UiKit.label("Laufende Aufträge" if qm.running.size() > 1 else "Laufender Auftrag", 19))
 	if qm.active != null:
 		_row(list, _from_quest(qm.active, "active"))
+		for q in qm.running:
+			if q != qm.active:
+				_row(list, _from_quest(q, "active"))
 	else:
 		list.add_child(UiKit.label("Gerade keiner. Such dir unten einen aus.", 16, Color(UiKit.INK, 0.65)))
 	list.add_child(UiKit.label("Offen an bekannten Orten", 19))
@@ -157,7 +160,7 @@ func _live(q: Quest, running: bool) -> void:
 	for i in q.steps.size():
 		_task(q.steps[i].text, "done" if running and i < q.idx else ("active" if running and i == q.idx else "open"))
 	if running:
-		var p := Game.quests.target_pos()
+		var p := Game.quests.target_pos(q)
 		if p != Vector3.INF:
 			_page.add_child(UiKit.label("Entfernung zum Ziel: %s" % UiKit.dist(WorldGen.flat_dist(p, Game.truck.global_position)), 18))
 		if q.late:
@@ -170,16 +173,30 @@ func _live(q: Quest, running: bool) -> void:
 		var pl: Dictionary = Game.world.places[q.place]
 		_page.add_child(UiKit.label("Auftraggeber: %s, %s entfernt" % [pl.name, UiKit.dist(WorldGen.flat_dist(pl.pos, Game.truck.global_position))], 18))
 	_page.add_child(UiKit.label("Lohn: bis %d Münzen, Ansehen +%d" % [q.reward if running else Game.quests.pay_of(q), q.rep], 18))
-	if not running:
-		var busy := Game.quests.active != null
-		take = UiKit.button("Auftrag annehmen" if not busy else "Stattdessen diesen annehmen (laufenden abbrechen, Ansehen -2)", _take.bind(q))
-		take.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_page.add_child(take)
+	if running:
+		if q.combo:
+			_page.add_child(UiKit.label("Kombiniert gefahren: 15 % Zuschlag", 18, STATES.done[1]))
+		if q != Game.quests.active:
+			take = UiKit.button("Dieses Ziel zuerst anfahren", func() -> void:
+				Game.quests.pin(q)
+				closed.emit())
+			_page.add_child(take)
+		return
+	var out := Game.quests.clashes(q)
+	var text := "Auftrag annehmen"
+	if not out.is_empty():
+		_page.add_child(UiKit.label(Game.quests.why_not(q) + ".", 18, STATES.aborted[1]))
+		text = "Stattdessen annehmen und abbrechen: %s (Ansehen -%d)" % [", ".join(out.map(func(o: Quest) -> String: return o.title)), out.size() * 2]
+	elif not Game.quests.running.is_empty():
+		text = "Dazu annehmen (alle zusammen: 15 % mehr Lohn)"
+	take = UiKit.button(text, _take.bind(q))
+	take.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_page.add_child(take)
 
 
 func _take(q: Quest) -> void:
-	if Game.quests.active != null:
-		Game.quests.abandon()
+	for o in Game.quests.clashes(q):
+		Game.quests.abandon(o)
 	Game.quests.start(q)
 	closed.emit()
 

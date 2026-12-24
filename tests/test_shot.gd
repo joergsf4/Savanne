@@ -1,6 +1,6 @@
 extends Node
 ## Bildschirmfotos fester Ansichten (nicht headless starten).
-## -- shot <Zielordner> <Seed> [Name,Name...]
+## -- shot <Zielordner> <Seed> [Name,Name...] [handy]
 
 var runner: Node
 var main: Main
@@ -46,6 +46,12 @@ func run() -> void:
 	if a.size() > 3:
 		only = a[3].split(",")
 	DirAccess.make_dir_recursive_absolute(out)
+	if a.size() > 4 and a[4] == "handy":
+		Game.auto_test = false
+		Game.touch = true
+		Game.small = true
+		get_window().size_changed.disconnect(Game.fit)
+		Game.fit(Vector2(get_window().size), 2.0)
 	main = Main.new()
 	get_tree().root.add_child.call_deferred(main)
 	await get_tree().process_frame
@@ -550,4 +556,60 @@ func run() -> void:
 		for j in 300:
 			await get_tree().physics_frame
 		await grab("winde")
+	if want("kombi"):
+		main.cam.make_current()
+		main._close_overlay()
+		var qm := Game.quests
+		qm.salts = {"intro": 3}
+		Game.done_count = 5
+		Game.clock = 10.0
+		var here: Dictionary = w.places[1]
+		qm.factory.rng.seed = 4
+		qm.factory.dest = w.places[2]
+		var trio := [qm.factory.make("passenger", here, 0), qm.factory.make("delivery", here, 0), qm.factory.make("trailer", here, 0)]
+		qm.factory.dest = {}
+		var st := main._start_pose(here)
+		await at(st.origin, st.basis.get_euler().y)
+		qm.start(trio[0])
+		main.hud._banner = {}
+		main.open_place(here)
+		await grab("kombi_brett")
+		main._close_overlay()
+		qm.start(trio[1])
+		qm.start(trio[2])
+		main.hud._banner = {}
+		await grab("kombi_hud")
+		main.open_journal()
+		await grab("kombi_tagebuch")
+		main._close_overlay()
+		main.open_pause()
+		await grab("kombi_pause")
+		main._close_overlay()
+		main.toggle_map()
+		await grab("kombi_karte")
+		main.toggle_map()
+		while qm.active != null:
+			qm.abandon()
+	if want("safari"):
+		main.cam.make_current()
+		var qm := Game.quests
+		Game.clock = 16.0
+		var q := qm.factory.make("safari", w.places[0], 0)
+		qm.start(q)
+		qm._advance(q)
+		var h := qm._herd(q.step().herd)
+		for r: float in [80.0, 36.0]:
+			var c := h.center()
+			var o := c
+			for i in 12:
+				o = c + Vector3(sin(TAU * i / 12.0), 0, cos(TAU * i / 12.0)) * r
+				if w.reachable(o) and w.slope_at(o.x, o.z) < 0.12:
+					break
+			await at(w.ground(o.x, o.z), atan2(o.x - c.x, o.z - c.z))
+			main.hud._banner = {}
+			await grab("safari_%d" % int(r))
+		var tr := main.truck.global_transform
+		free_cam(tr * Vector3(-4.5, 1.6, -3.5), tr * Vector3(0, 0.8, 0))
+		await grab("safari_gaeste")
+		qm.abandon()
 	Game.playing = false

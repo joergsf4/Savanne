@@ -35,7 +35,7 @@ func run() -> void:
 	for k in QuestFactory.KINDS:
 		if a.size() > 1 and not k in a[1].split(","):
 			continue
-		for v in ({"delivery": 5, "trailer": 5, "medicine": 4, "search": 1} as Dictionary).get(k, 3):
+		for v in ({"delivery": 5, "trailer": 5, "medicine": 4, "search": 1, "passenger": 2} as Dictionary).get(k, 3):
 			var q := qm.factory.make(k, base, v)
 			if q == null:
 				runner.check(false, "%s/%d lässt sich nicht erzeugen" % [k, v])
@@ -85,7 +85,115 @@ func run() -> void:
 	if (a.size() < 2 or "project" in a[1]):
 		await _village_well()
 		_boards(base)
+	if (a.size() < 2 or "kombi" in a[1]):
+		await _combo(base)
+	if (a.size() < 2 or "scheu" in a[1]):
+		await _shy(base)
 	Game.playing = false
+
+
+## Fahrgast, Ladung und Anhänger zusammen, aber nichts davon doppelt
+func _combo(base: Dictionary) -> void:
+	var qm := Game.quests
+	var t := main.truck
+	qm.salts = {"intro": 3}
+	Game.done_count = 5
+	Game.journal.clear()
+	qm.factory.rng.seed = 4
+	var goal := main.world.places[1] if int(base.id) != 1 else main.world.places[2]
+	qm.factory.dest = goal
+	var a := qm.factory.make("passenger", base, 0)
+	var b := qm.factory.make("delivery", base, 0)
+	var c := qm.factory.make("trailer", base, 0)
+	qm.factory.dest = {}
+	runner.check(a.slots() == ["seat"] and b.slots() == ["bed"] and c.slots() == ["hitch"], "Plätze: %s %s %s" % [a.slots(), b.slots(), c.slots()])
+	qm.start(a)
+	runner.check(qm.why_not(qm.factory.make("passenger", base, 1)) != "" and qm.why_not(qm.factory.make("safari", base, 0)) != "", "Zweimal Fahrgäste geht nicht: %s" % qm.why_not(qm.factory.make("passenger", base, 1)))
+	runner.check(qm.why_not(b) == "" and qm.why_not(c) == "", "Ladung und Anhänger passen dazu")
+	runner.check(qm.why_not(qm.factory.make("patrol", base, 0)) != "", "Der Wildhüter-Einsatz braucht das leere Auto")
+	var offers := qm.offers_for(base)
+	runner.check(offers[0].extra == "mate" and qm.goal_of(offers[0]).id == qm.goal_of(a).id and qm.why_not(offers[0]) == "", "Am Brett hängt Passendes zum selben Ziel: %s" % offers[0].title)
+	qm.start(b)
+	runner.check(qm.why_not(qm.factory.make("delivery", base, 1)) != "", "Zweite Ladung geht nicht")
+	var third := c if c.steps[1].pos != Vector3.ZERO else null
+	qm.start(third)
+	runner.check(qm.running.size() == 3 and a.combo and b.combo and c.combo, "Drei Aufträge laufen")
+	# Alle drei im selben Hof einladen, nacheinander mit der Taste
+	for i in 6:
+		if c.idx == 1 and a.idx == 1 and b.idx == 1:
+			break
+		var open := [c, a, b].filter(func(q: Quest) -> bool: return q.idx == 0)
+		qm.pin(open[0])
+		await _solve(open[0])
+	runner.check(a.idx == 1 and b.idx == 1 and c.idx == 1 and t.trailer != null, "Alles an Bord (%d %d %d)" % [a.idx, b.idx, c.idx])
+	runner.check(is_equal_approx(t.extra_mass, float(a.cargo.mass) + float(b.cargo.mass)), "Gewicht zählt zusammen: %.0f kg" % t.extra_mass)
+	runner.check(qm.why_not(qm.factory.make("winch", base, 0)) != "", "Mehr als drei nicht: %s" % qm.why_not(qm.factory.make("winch", base, 0)))
+	var f := "user://test_%d.dat" % OS.get_process_id()
+	Game.save_game(f)
+	var d := Game.read_save(f)
+	DirAccess.remove_absolute(f)
+	while qm.active != null:
+		qm.abandon()
+	runner.check(t.trailer == null and t.extra_mass == 0.0, "Abbrechen räumt das Auto")
+	await tick(3)
+	qm.restore(d.quest)
+	await tick(30)
+	runner.check(qm.running.size() == 3 and t.trailer != null and t.extra_mass > 300.0, "Laden stellt alle drei wieder her")
+	Game.journal.clear()
+	var was := qm.active
+	qm.next_goal()
+	runner.check(qm.active != was, "Zielwechsel")
+	var money := Game.money
+	for i in 12:
+		if qm.active == null:
+			break
+		await _solve(qm.active)
+	runner.check(qm.running.is_empty() and Game.journal.size() == 3 and Game.money > money and t.trailer == null and t.extra_mass == 0.0, "Alle drei abgeliefert, %d Münzen" % (Game.money - money))
+	var total := 0
+	for e in Game.journal:
+		total += int(e.pay)
+	runner.check(Game.money - money == total and Game.journal.any(func(e: Dictionary) -> bool: return int(e.pay) > int(e.reward)), "Zuschlag ausgezahlt")
+	# Das Brett behält die übrigen Aufträge, bis die genommenen erledigt sind
+	Game.clock = 10.0
+	var board := qm.offers_for(base)
+	var keep := board.filter(func(q: Quest) -> bool: return q.extra == "board")
+	var first: Quest = keep[0]
+	qm.start(first)
+	var now := qm.offers_for(base)
+	runner.check(keep.slice(1).all(func(q: Quest) -> bool: return now.any(func(x: Quest) -> bool: return x.title == q.title)) and not now.any(func(x: Quest) -> bool: return x.title == first.title), "Die anderen Aufträge bleiben hängen")
+	qm.abandon()
+
+
+## Mit Schwung an die Tiere: Sie laufen weg, die Laune sinkt, es geht aber weiter
+func _shy(base: Dictionary) -> void:
+	var qm := Game.quests
+	var q := qm.factory.make("safari", base, 0)
+	qm.start(q)
+	await _solve(q)
+	var h := qm._herd(q.step().herd)
+	# Steht etwas im Weg, aus einer anderen Richtung noch einmal
+	for k in 4:
+		if float(q.cargo.q) < 0.9:
+			break
+		var out := Vector3(sin(TAU * k / 4.0), 0, cos(TAU * k / 4.0))
+		await put(h.center() + out * 90.0, atan2(out.x, out.z))
+		main.truck.in_hand = 0.0
+		for i in 120 * 6:
+			main.truck.in_gas = 0.8
+			var c := h.center()
+			main.truck.in_steer = steer_to(Vector2(c.x, c.z))
+			await tick()
+			if i % 120 == 0:
+				print("      %d s: %.0f m, %.0f km/h, Steigung %.2f, Zustand %.1f, %.0f kg, %s" % [i / 120, h.nearest(main.truck.global_position), main.truck.speed_kmh(), -main.truck.global_basis.z.y, main.truck.condition, main.truck.mass, qm.prompt])
+			if float(q.cargo.q) < 0.9:
+				break
+	main.truck.in_gas = 0.0
+	runner.check(float(q.cargo.q) < 0.9 and float(q.cargo.q) > 0.6 and q.idx == 1, "Aufgescheucht: Stimmung %.2f, der Fotostopp bleibt offen" % float(q.cargo.q))
+	await put(main.world.places[0].pos)
+	await tick(900)
+	await _solve(q)
+	runner.check(q.idx == 2, "Danach klappt es noch")
+	qm.abandon()
 
 
 ## Speichern, laden: der Auftrag kommt aus der Datei zurück.
@@ -292,6 +400,34 @@ func _solve(q: Quest) -> void:
 			await tick(int(120 * (float(s.get("dur", 0.0)) + 0.4)))
 			press("interact", false)
 			await tick(5)
+		"shoot":
+			# Wie ein Spieler: Tempo nach Anzeige, bis der Wagen nah genug steht
+			var h := qm._herd(s.herd)
+			var from := h.center() + Vector3(0, 0, 120)
+			for i in 12:
+				var o := h.center() + Vector3(sin(TAU * i / 12.0), 0, cos(TAU * i / 12.0)) * 95.0
+				if main.world.reachable(o) and main.world.slope_at(o.x, o.z) < 0.12 and main.world.surface_at(o.x, o.z) != WorldGen.Surf.WATER:
+					from = o
+					break
+			var to := h.center() - from
+			await put(from, atan2(-to.x, -to.z))
+			await tick(240)
+			t.in_hand = 0.0
+			var q0 := float(q.cargo.q)
+			for i in 120 * 55:
+				var d := h.nearest(t.global_position)
+				var c := h.center()
+				t.in_steer = steer_to(Vector2(c.x, c.z))
+				var want := minf(h.top_speed(d) * 0.7, 16.0) if d > float(s.r) - 6.0 else 0.0
+				t.in_gas = clampf((want - t.speed_kmh()) * 0.12, 0.0, 0.5) if want > 1.0 else 0.0
+				t.in_brake = 0.5 if t.speed_kmh() > want + 2.0 and t.forward_speed() > 0.3 else 0.0
+				await tick()
+				if q.step() != s:
+					print("      Fotos nach %d s aus %.0f m, Stimmung %.2f -> %.2f, Lohn %d" % [i / 120, d, q0, float(q.cargo.q), q.reward])
+					break
+			t.in_gas = 0.0
+			t.in_brake = 0.0
+			t.in_hand = 1.0
 		"calm":
 			var p := qm.target_pos()
 			await put(p + Vector3(0, 0, 22), 0.0)

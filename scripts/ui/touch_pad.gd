@@ -105,7 +105,7 @@ func _role(p: Vector2) -> String:
 	var b := buttons()
 	if hud != null:
 		for z: Array in hud.zones:
-			if (z[0] as Rect2).grow(4.0 if z[1] == "tools" else 12.0).has_point(p):
+			if (z[0] as Rect2).grow(4.0 if z[1] in ["tools", "next_goal", "journal"] else 12.0).has_point(p):
 				return z[1]
 	for id: String in b:
 		if (b[id] as Rect2).grow(GAP * 0.5).has_point(p):

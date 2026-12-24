@@ -251,6 +251,7 @@ func _setup_input() -> void:
 	_btn("map", JOY_BUTTON_BACK, [KEY_M])
 	_btn("journal", JOY_BUTTON_RIGHT_STICK, [KEY_T])
 	_btn("radio", JOY_BUTTON_LEFT_STICK, [KEY_B])
+	_action("next_goal", 0.5, [KEY_Q, KEY_TAB])
 	_btn("pause", JOY_BUTTON_START, [KEY_ESCAPE])
 
 

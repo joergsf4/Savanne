@@ -1,6 +1,7 @@
 class_name QuestManager
 extends Node3D
-## Verfolgt den aktiven Auftrag, erzeugt seine Objekte und meldet Funksprüche.
+## Verfolgt die laufenden Aufträge, erzeugt ihre Objekte und meldet Funksprüche.
+## Mehrere gehen zugleich, solange sie verschiedene Plätze im Auto brauchen (Quest.slots).
 
 signal finished(q: Quest, pay: int, quality: float)
 signal started(q: Quest)
@@ -8,30 +9,45 @@ signal radio_call(q: Quest)
 signal stepped
 signal well_done(village: String)
 
+const MAX_RUN := 3
+const COMBO := 1.15        ## Zuschlag, wenn zwei Aufträge zusammen unterwegs waren
+const SLOT_FULL := {"seat": "Im Auto sitzen schon Fahrgäste", "bed": "Die Ladefläche ist schon voll", "hitch": "Es hängt schon ein Anhänger dran", "work": "Erst den anderen Einsatz beenden"}
 const WEAR := 0.014         ## Schaden je Sekunde und m/s² über der Schwelle
 
 var world: WorldGen
 var factory: QuestFactory
-var active: Quest
-var nodes: Dictionary = {}
+var running: Array[Quest] = []
+## Der Auftrag, dessen Ziel gerade angezeigt wird
+var active: Quest:
+	set(q):
+		active = q
+		if q != null and not q in running:
+			running.append(q)
+var nodes: Dictionary:
+	get:
+		return active.nodes if active != null else {}
 var herds: Array[Herd] = []
 var prompt := ""
 var prompt_action := ""     ## Aktion, die der Hinweis verlangt (zum Antippen)
-var hold := 0.0
+var hold: float:
+	get:
+		var q := _speaker if _speaker != null else active
+		return q.hold if q != null else 0.0
+	set(v):
+		if active != null:
+			active.hold = v
 var radio: Quest
 var radio_t := 0.0
-var stress := 0.0
 var salts: Dictionary = {}
 var arrest: Arrest
 var settlements: Array[Settlement] = []
 var _crates := 0
 var _lost := 0.0               ## Sekunden ohne Anschluss an den Fluchtwagen
-var _grace := 0.0              ## Schonzeit beim Anschleichen
+var _speaker: Quest            ## wessen Hinweis gerade gilt; nur er hört auf die Taste
+var _pinned: Quest             ## vom Spieler gewähltes Ziel
+var _click := 0.0
 var _next_radio := 170.0
 var _cache: Dictionary = {}
-var _mark: Node3D              ## Ring und Pfeil am Ziel
-var _mark_key := ""
-var _arrow: MeshInstance3D
 
 
 func setup(w: WorldGen, yards: Dictionary) -> void:
@@ -39,44 +55,152 @@ func setup(w: WorldGen, yards: Dictionary) -> void:
 	factory = QuestFactory.new(w, yards)
 
 
-## Aushang am Brett. Er wechselt täglich und nach jedem angenommenen Auftrag.
+## Aushang am Brett. Er wechselt täglich und sobald die Aufträge von dort erledigt sind.
 func offers_for(place: Dictionary) -> Array[Quest]:
 	var salt := int(salts.get(place.id, 0))
 	var n := intro()
 	var pr := project()
 	var night: bool = place.kind == "village" and (Game.clock > 17.0 or Game.clock < 4.0) and int(salts.get("night", 0)) != _evening()
-	# Was gerade läuft, hängt nicht noch einmal am Brett
-	var busy: String = active.get_meta("extra", active.kind) if active != null else ""
-	if active != null and salts.get("intro_on", false):
-		busy = "intro"
-	var key := [Game.day, salt, n, pr, night, busy]
+	var on := running.map(func(q: Quest) -> String: return q.kind + q.title)
+	var gone := _taken(place.id, salt)
+	var key := [Game.day, salt, n, pr, night, on, gone.duplicate()]
 	var c: Array = _cache.get(place.id, [])
 	if not c.is_empty() and c[0] == key:
 		return c[1]
 	var out: Array[Quest] = []
-	if n < 3 and busy != "intro":
+	if n < 3 and not running.any(func(q: Quest) -> bool: return q.extra == "intro"):
 		_extra(out, factory.intro(place, n), "intro")
 	elif n >= 3:
 		if night:
 			factory.rng.seed = hash([world.seed_value, place.id, _evening(), "vermisst"])
 			_extra(out, factory.make("search", place), "night")
-		if not pr.is_empty() and pr.stage < 3 and busy != "project":
+		if not pr.is_empty() and pr.stage < 3 and not running.any(func(q: Quest) -> bool: return q.kind == "project"):
 			factory.rng.seed = hash([world.seed_value, "brunnen", pr.id, pr.stage])
 			var q := factory.make("project", world.places[pr.id], pr.stage)
 			var src: Vector3 = q.steps[0].pos
 			if place.id == pr.id or WorldGen.flat_dist(src, place.pos) < float(place.r):
 				q.place = place.id
 				_extra(out, q, "project")
-	for q in factory.offers(place, salt + Game.day * 131):
-		if out.size() < 3:
+	var room := maxi(3, out.size())
+	_mate(out, place)
+	if not out.is_empty() and out[0].extra == "mate":
+		room += 1
+	for q in factory.offers(place, salt + Game.day * 131, 3 + gone.size()):
+		if out.size() < room and not q.title in gone:
+			q.extra = "board"
 			out.append(q)
 	_cache[place.id] = [key, out]
 	return out
 
 
+## Titel, die heute schon vom Brett genommen wurden
+func _taken(id: int, salt: int) -> Array:
+	var all: Dictionary = salts.get_or_add("taken", {})
+	var stamp := [Game.day, salt]
+	var e: Array = all.get(id, [])
+	if e.is_empty() or e[0] != stamp:
+		e = [stamp, []]
+		all[id] = e
+	return e[1]
+
+
+## Etwas, das noch ins Auto passt und zum selben Ziel will
+func _mate(out: Array[Quest], place: Dictionary) -> void:
+	if running.is_empty() or running.size() >= MAX_RUN or intro() < 3:
+		return
+	var full := used()
+	for q in running:
+		var goal := goal_of(q)
+		if goal.is_empty() or goal.id == place.id:
+			continue
+		for k: Array in [["bed", "delivery", -1], ["hitch", "trailer", -1], ["seat", "passenger", 0]]:
+			if k[0] in full or k[0] == "hitch" and goal.kind != "village":
+				continue
+			factory.rng.seed = hash([world.seed_value, place.id, goal.id, Game.day, Game.done_count, k[1]])
+			factory.dest = goal
+			var m := factory.make(k[1], place, k[2])
+			factory.dest = {}
+			if m != null and goal_of(m).get("id", -1) == goal.id and not running.any(func(x: Quest) -> bool: return x.title == m.title):
+				m.extra = "mate"
+				out.push_front(m)
+				return
+
+
+## Ort, an dem der Auftrag endet; {} wenn unterwegs
+func goal_of(q: Quest) -> Dictionary:
+	var s: Dictionary = q.steps[-1]
+	if not s.has("yard") and not (s.get("do", []) as Array).any(func(a: Array) -> bool: return a[0] == "unload") or not s.has("pos") or s.has("ent"):
+		return {}
+	return world.nearest_place(s.pos)
+
+
+## Belegte Plätze im Auto: Platz -> Auftrag
+func used() -> Dictionary:
+	var d := {}
+	for q in running:
+		for k in q.slots():
+			d[k] = q
+	return d
+
+
+## Laufende Aufträge, die einem neuen im Weg sind
+func clashes(q: Quest) -> Array[Quest]:
+	var out: Array[Quest] = []
+	var want := q.slots()
+	for o in running:
+		if o.slots().any(func(k: String) -> bool: return k in want) or want.size() == 4:
+			out.append(o)
+	if out.is_empty() and running.size() >= MAX_RUN:
+		out.append(active)
+	return out
+
+
+## Warum der Auftrag gerade nicht dazupasst, "" wenn er passt
+func why_not(q: Quest) -> String:
+	if clashes(q).is_empty():
+		return ""
+	if running.any(func(o: Quest) -> bool: return o.slots().size() == 4):
+		return "Der Einsatz mit den Wildhütern geht vor"
+	if q.slots().size() == 4:
+		return "Dafür muss das Auto leer sein"
+	var full := used()
+	for k in q.slots():
+		if full.has(k):
+			return SLOT_FULL[k]
+	return "Drei Aufträge auf einmal sind genug"
+
+
+## Ziel von Hand wählen
+func pin(q: Quest) -> void:
+	_pinned = q
+	active = q
+
+
+func next_goal() -> void:
+	if running.size() > 1:
+		pin(running[(running.find(active) + 1) % running.size()])
+		Game.sfx("click")
+
+
+## Nach jedem Schritt: gewähltes Ziel behalten, sonst was eilt, sonst das nächste
+func _refocus() -> void:
+	if _pinned in running:
+		active = _pinned
+		return
+	_pinned = null
+	var best: Quest = null
+	var bd := INF
+	for q in running:
+		var d := WorldGen.flat_dist(target_pos(q), Game.truck.global_position) - (1e6 if q.time_left > 0.0 else 0.0)
+		if d < bd:
+			bd = d
+			best = q
+	active = best
+
+
 func _extra(out: Array[Quest], q: Quest, what: String) -> void:
 	if q != null:
-		q.set_meta("extra", what)
+		q.extra = what
 		out.append(q)
 
 
@@ -151,30 +275,34 @@ func pay_of(q: Quest) -> int:
 
 
 func start(q: Quest) -> void:
-	var what: String = q.get_meta("extra", "")
-	if what == "intro":
-		salts["intro"] = intro()
-	salts["intro_on"] = what == "intro"
-	if what == "night":
-		salts["night"] = _evening()
-	elif what == "" and q in (_cache.get(q.place, [[], []])[1] as Array):
-		# Nur Aufträge vom Brett machen dort Platz für neue, Funksprüche nicht
-		salts[q.place] = int(salts.get(q.place, 0)) + 1
+	match q.extra:
+		"intro":
+			salts["intro"] = intro()
+		"night":
+			salts["night"] = _evening()
+		"board":
+			_taken(q.place, int(salts.get(q.place, 0))).append(q.title)
 	q.reward = pay_of(q)
+	_pinned = null
 	active = q
+	if running.size() > 1:
+		for o in running:
+			o.combo = true
 	radio = null
 	_lost = 0.0
 	for e: Dictionary in q.entities:
-		_spawn(e)
+		_spawn(q, e)
 	started.emit(q)
 	Game.sfx("accept")
 
 
-func abandon() -> void:
-	if active != null:
+func abandon(q: Quest = null) -> void:
+	if q == null:
+		q = active
+	if q != null:
 		Game.rep = maxi(Game.rep - 2, 0)
-		_log(active, "aborted", 0, 0.0)
-		_clear()
+		_log(q, "aborted", 0, 0.0)
+		_clear(q)
 		Game.toast("Auftrag abgebrochen")
 
 
@@ -187,22 +315,34 @@ func _log(q: Quest, state: String, pay: int, quality: float) -> void:
 		Game.journal.pop_front()
 
 
-func _clear() -> void:
-	active = null
-	hold = 0.0
-	stress = 0.0
+func _clear(q: Quest = null) -> void:
+	if q == null:
+		q = active
+	if q == null:
+		return
+	if q.step().get("t", "") == "shoot":
+		_herd(q.step().herd).calm = 1.0
+	running.erase(q)
+	if _speaker == q:
+		_speaker = null
 	prompt = ""
-	Game.truck.set_extra_mass(0.0)
-	Game.truck.show_cargo("")
-	Game.truck.detach_trailer()
+	prompt_action = ""
 	Game.truck.rush = false
-	if arrest != null:
+	if arrest != null and running.is_empty():
 		_leave(arrest)
 		arrest = null
-	for id: String in nodes:
-		if is_instance_valid(nodes[id]):
-			_leave(nodes[id])
-	nodes.clear()
+	if q.mark != null:
+		q.mark.queue_free()
+		q.mark = null
+	for id: String in q.nodes:
+		if is_instance_valid(q.nodes[id]):
+			_leave(q.nodes[id])
+	q.nodes.clear()
+	# Sind alle Aufträge von diesem Brett erledigt, hängt dort Neues
+	if q.extra == "board" and not running.any(func(o: Quest) -> bool: return o.extra == "board" and o.place == q.place):
+		salts[q.place] = int(salts.get(q.place, 0)) + 1
+	_apply_cargo()
+	_refocus()
 
 
 ## Objekte erst entfernen, wenn der Spieler weit genug weg ist.
@@ -211,52 +351,76 @@ func _leave(n: Node3D) -> void:
 	n.add_to_group("leftover")
 
 
+## Alles, was gerade an Bord ist, zeigen und wiegen
 func _apply_cargo() -> void:
-	var c := active.cargo
-	if not c.has("trailer"):
-		Game.truck.detach_trailer()
-	if c.is_empty():
-		Game.truck.set_extra_mass(0.0)
-		Game.truck.show_cargo("")
-	elif c.has("trailer"):
-		Game.truck.set_extra_mass(0.0)
-		Game.truck.show_cargo("")
-		if Game.truck.trailer == null:
-			Game.truck.attach_trailer(c.trailer, c.mass)
-	elif c.has("crew"):
-		Game.truck.show_cargo("")
-		Game.truck.set_extra_mass(0.0 if c.get("out", false) else float(c.mass))
-		if not c.get("out", false):
-			Game.truck.show_crew(c.crew)
-			var who: Array = c.get("caught", [])
-			for i in who.size():
-				Game.truck.show_caught(i, who[i])
-	else:
-		Game.truck.set_extra_mass(c.mass)
-		Game.truck.show_cargo(c.model, int(c.get("seed", -1)), str(c.get("role", "")))
+	var t := Game.truck
+	var mass := 0.0
+	var tow := {}
+	var crew := {}
+	var goods := ""
+	var luggage := ""
+	var sd := -1
+	var role := ""
+	var guests: Array = []
+	for q in running:
+		var c := q.cargo
+		if c.is_empty():
+			continue
+		if c.has("trailer"):
+			tow = c
+			continue
+		if c.has("crew"):
+			if not c.get("out", false):
+				crew = c
+				mass += float(c.mass)
+			continue
+		mass += float(c.mass)
+		if c.get("people", false) and str(c.model) != "antelope":
+			luggage = c.model
+			sd = int(c.get("seed", -1))
+			role = str(c.get("role", ""))
+			guests = c.get("guests", [])
+		else:
+			goods = c.model
+	if tow.is_empty():
+		t.detach_trailer()
+	elif t.trailer == null:
+		t.attach_trailer(tow.trailer, tow.mass)
+	t.set_extra_mass(mass)
+	t.show_cargo(goods if goods != "" else luggage, sd, role)
+	t.show_guests(guests)
+	if not crew.is_empty():
+		t.show_crew(crew.crew)
+		var who: Array = crew.get("caught", [])
+		for i in who.size():
+			t.show_caught(i, who[i])
 
 
-func ent_pos(id: String) -> Vector3:
-	var n: Node3D = nodes.get(id)
+func ent_pos(id: String, q: Quest = null) -> Vector3:
+	if q == null:
+		q = active
+	var n: Node3D = q.nodes.get(id)
 	if n == null or not is_instance_valid(n):
-		for e: Dictionary in active.entities:
+		for e: Dictionary in q.entities:
 			if e.id == id:
 				return e.pos
 		return Vector3.ZERO
 	return (n as Herd).center() if n is Herd else n.global_position
 
 
-func target_pos() -> Vector3:
-	if active == null:
+func target_pos(q: Quest = null) -> Vector3:
+	if q == null:
+		q = active
+	if q == null:
 		return Vector3.INF
-	var s := active.step()
+	var s := q.step()
 	if s.is_empty():
 		return Vector3.INF
-	if s.t == "photo":
+	if s.t in ["photo", "shoot"]:
 		return _herd(s.herd).center()
 	if s.t == "herd":
 		return s.pos
-	return ent_pos(s.ent) if s.has("ent") else s.pos
+	return ent_pos(s.ent, q) if s.has("ent") else s.pos
 
 
 ## Einladen und Abgeben im Hof eines Ortes: großzügiger Umkreis, auch für alte Spielstände
@@ -270,73 +434,78 @@ func _reach(s: Dictionary) -> float:
 	return maxf(float(s.r), 16.0) if _in_yard(s) else float(s.r)
 
 
-## Was der laufende Auftrag an diesem Ort verlangt, "" wenn nichts
+## Laufende Aufträge, die an diesem Ort etwas verlangen
+func tasks_at(place: Dictionary) -> Array[Quest]:
+	return running.filter(func(q: Quest) -> bool:
+		var s := q.step()
+		return not s.is_empty() and _in_yard(s) and WorldGen.flat_dist(s.pos, place.pos) <= float(place.r))
+
+
+## Was als Nächstes an diesem Ort zu tun ist, "" wenn nichts
 func task_at(place: Dictionary) -> String:
-	if active == null:
-		return ""
-	var s := active.step()
-	if s.is_empty() or not _in_yard(s) or WorldGen.flat_dist(s.pos, place.pos) > float(place.r):
-		return ""
-	return s.prompt
+	var l := tasks_at(place)
+	return "" if l.is_empty() else str(l[0].step().prompt)
 
 
 ## Dasselbe wie [A] am Hof, aber aus dem Ortsmenü heraus
-func do_task() -> bool:
-	if active.step().get("hitch", false) and not Game.truck.trailer_fits():
+func do_task(q: Quest = null) -> bool:
+	if q == null:
+		q = active
+	if q.step().get("hitch", false) and not Game.truck.trailer_fits():
 		Game.toast("Hinter dem Auto ist kein Platz für den Anhänger, stell dich anders hin")
 		return false
-	_advance()
+	_advance(q)
 	return true
 
 
 ## Zeigt die Stelle in der Landschaft, solange dort etwas zu tun ist.
-func _show_mark() -> void:
-	var s := active.step() if active != null else {}
+func _show_mark(q: Quest) -> void:
+	var s := q.step()
 	var on: bool = s.get("t", "") == "act"
-	var key := "%d/%s" % [active.idx, active.title] if on else ""
-	if key != _mark_key:
-		_mark_key = key
-		if _mark != null:
-			_mark.queue_free()
-			_mark = null
+	var key := str(q.idx) if on else ""
+	if key != q.mark_key:
+		q.mark_key = key
+		if q.mark != null:
+			q.mark.queue_free()
+			q.mark = null
 		if on:
-			_make_mark(s)
-	if _mark != null:
-		var p := target_pos()
+			_make_mark(q, s)
+	if q.mark != null:
+		var p := target_pos(q)
 		if s.has("ent"):
-			_mark.global_position = p
-		_arrow.position.y = 4.6 + sin(Time.get_ticks_msec() * 0.003) * 0.25
-		_arrow.rotation.y = Time.get_ticks_msec() * 0.0012
+			q.mark.global_position = p
+		q.arrow.position.y = 4.6 + sin(Time.get_ticks_msec() * 0.003) * 0.25
+		q.arrow.rotation.y = Time.get_ticks_msec() * 0.0012
 
 
-func _make_mark(s: Dictionary) -> void:
-	var p := target_pos()
-	_mark = Node3D.new()
-	_mark.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(_mark)
-	_mark.global_position = p
+func _make_mark(q: Quest, s: Dictionary) -> void:
+	var p := target_pos(q)
+	q.mark = Node3D.new()
+	q.mark.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(q.mark)
+	q.mark.global_position = p
 	var gold := Color(1.0, 0.74, 0.22)
 	var k := MeshKit.new()
 	k.cyl(Vector3(0, 0, 0), Vector3(0, 0.75, 0), 0.0, 0.42, gold, 4, gold)
-	_arrow = k.instance()
-	_mark.add_child(_arrow)
-	var parts: Array[MeshInstance3D] = [_arrow]
+	q.arrow = k.instance()
+	q.mark.add_child(q.arrow)
+	var parts: Array[MeshInstance3D] = [q.arrow]
 	if _in_yard(s):
 		var r := _reach(s)
 		var g := MeshKit.new()
 		for i in 48:
 			var a := TAU * i / 48.0
-			var q := world.ground(p.x + cos(a) * r, p.z + sin(a) * r) - p
-			g.box(q + Vector3(0, 0.10, 0), Vector3(0.22, 0.12, 1.1), gold, Vector3(0, -a, 0))
+			var o := world.ground(p.x + cos(a) * r, p.z + sin(a) * r) - p
+			g.box(o + Vector3(0, 0.10, 0), Vector3(0.22, 0.12, 1.1), gold, Vector3(0, -a, 0))
 		var ring := g.instance()
-		_mark.add_child(ring)
+		q.mark.add_child(ring)
 		parts.append(ring)
 		# Die Ware steht sichtbar neben dem, der sie übergibt
 		var c: Dictionary = s["do"][0][1] if s["do"][0][0] == "load" else {}
 		if not c.is_empty() and not c.has("trailer") and not c.has("crew") and not c.has("seed") and str(c.get("model", "")) != "":
 			var m := Models.cargo(c.model)
-			_mark.add_child(m)
-			m.global_position = world.ground(p.x + 1.5, p.z + 0.4)
+			q.mark.add_child(m)
+			m.global_position = world.ground(p.x + 1.5, p.z + 0.4 + 1.6 * running.find(q))
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = gold
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -355,21 +524,43 @@ func _process(dt: float) -> void:
 		return
 	prompt = ""
 	prompt_action = ""
-	_show_mark()
 	for n in get_tree().get_nodes_in_group("leftover"):
 		if ((n as Herd).center() if n is Herd else (n as Node3D).global_position).distance_to(Game.truck.global_position) > 180.0:
 			n.queue_free()
-	if active == null:
+	if running.is_empty():
+		_speaker = null
 		_radio(dt)
 		return
-	if active.time_left > 0.0:
-		active.time_left -= dt
-		if active.time_left <= 0.0:
-			active.late = true
-			active.time_left = 0.0
-			Game.toast("Die Zeit ist um. Hilfe wird trotzdem noch gebraucht!")
-	_wear(dt)
-	_step(dt)
+	if Input.is_action_just_pressed("next_goal"):
+		next_goal()
+	Game.truck.rush = rush()
+	# Das angezeigte Ziel hat Vorrang, wenn zwei Aufträge zugleich etwas wollen
+	var order: Array[Quest] = [active]
+	for q in running:
+		if q != active:
+			order.append(q)
+	var say: Quest = null
+	for q in order:
+		if not q in running:
+			continue
+		if q.time_left > 0.0:
+			q.time_left -= dt
+			if q.time_left <= 0.0:
+				q.late = true
+				q.time_left = 0.0
+				Game.toast("Die Zeit ist um. Hilfe wird trotzdem noch gebraucht!")
+		_show_mark(q)
+		_wear(q, dt)
+		q.prompt = ""
+		q.action = ""
+		_step(q, dt)
+		if q.prompt != "" and (say == null or say.action == "" and q.action != ""):
+			say = q
+	_speaker = say if say in running else null
+	if say != null:
+		# auch wenn er gerade fertig wurde, sonst öffnet derselbe Tastendruck das Ortsmenü
+		prompt = say.prompt
+		prompt_action = say.action
 
 
 func _radio(dt: float) -> void:
@@ -402,76 +593,75 @@ func rush() -> bool:
 	return false
 
 
-func _rattle() -> float:
+func _rattle(q: Quest) -> float:
 	var tl := Game.truck.trailer
-	return (tl.shake if tl != null else Game.truck.shake) - float(active.cargo.limit)
+	return (tl.shake if tl != null and q.cargo.has("trailer") else Game.truck.shake) - float(q.cargo.limit)
 
 
 ## Hinweis im Balken für Fracht und Fahrgäste
-func cargo_note() -> String:
+func cargo_note(q: Quest = null) -> String:
+	if q == null:
+		q = active
 	if rush():
 		return "Gib Gas!"
-	if not active.cargo.get("out", false) and _rattle() > 0.0:
+	if not q.cargo.get("out", false) and _rattle(q) > 0.0:
 		return "sanfter fahren!"
-	return "%d %%" % int(float(active.cargo.q) * 100.0)
+	return "%d %%" % int(float(q.cargo.q) * 100.0)
 
 
-func _wear(dt: float) -> void:
-	Game.truck.rush = rush()
-	var c := active.cargo
-	if c.is_empty():
-		return
-	if c.get("out", false) or Game.truck.rush:
+func _wear(q: Quest, dt: float) -> void:
+	var c := q.cargo
+	if c.is_empty() or c.get("out", false) or Game.truck.rush:
 		return
 	var tl := Game.truck.trailer
-	var over := _rattle()
-	if tl != null and tl.settled() and tl.tipped():
+	var over := _rattle(q)
+	if c.has("trailer") and tl != null and tl.settled() and tl.tipped():
 		over += 2.0
 	if over > 0.0:
 		c.q = maxf(float(c.q) - over * dt * WEAR, 0.0)
 
 
-func _step(dt: float) -> void:
-	var s := active.step()
+func _step(q: Quest, dt: float) -> void:
+	var s := q.step()
 	var t := Game.truck
-	var d := WorldGen.flat_dist(t.global_position, target_pos())
+	var d := WorldGen.flat_dist(t.global_position, target_pos(q))
 	match s.t:
 		"act" when s.get("crew", false):
-			_arrest_step(s, d)
+			_arrest_step(q, s, d)
 		"act" when arrest != null:
-			_board_step(s, d, dt)
+			_board_step(q, s, d, dt)
 		"act", "photo":
 			if d > _reach(s):
-				hold = 0.0
+				q.hold = 0.0
 				return
 			if t.speed_kmh() > 3.0:
-				prompt = "Anhalten"
-				hold = 0.0
+				q.prompt = "Anhalten"
+				q.hold = 0.0
 				return
 			if s.get("hitch", false) and not t.trailer_fits():
-				prompt = "Hinter dem Auto ist kein Platz für den Anhänger, stell dich anders hin"
-				hold = 0.0
+				q.prompt = "Hinter dem Auto ist kein Platz für den Anhänger, stell dich anders hin"
+				q.hold = 0.0
 				return
-			prompt = ("%s %s" % [Game.glyph("interact"), s.prompt]).strip_edges()
-			prompt_action = "interact"
+			q.prompt = ("%s %s" % [Game.glyph("interact"), s.prompt]).strip_edges()
+			q.action = "interact"
 			var need := float(s.get("dur", 0.0))
 			if need > 0.0:
-				prompt += " (halten)"
-				if Input.is_action_pressed("interact"):
-					hold += dt / need
-					if hold >= 1.0:
-						_advance()
+				q.prompt += " (halten)"
+				if _speaker == q and Input.is_action_pressed("interact"):
+					q.hold += dt / need
+					if q.hold >= 1.0:
+						_advance(q)
 				else:
-					hold = maxf(hold - dt, 0.0)
-			elif Input.is_action_just_pressed("interact"):
-				_advance()
+					q.hold = maxf(q.hold - dt, 0.0)
+			elif _speaker == q and Input.is_action_just_pressed("interact"):
+				_advance(q)
 		"search":
 			if WorldGen.flat_dist(t.global_position, s.get("real", s.pos)) < float(s.r):
-				_advance()
+				_advance(q)
 				if float(s.area) > 0.0:
-					Game.toast("Gefunden! Jetzt ganz langsam" if active != null and active.step().get("t", "") == "calm" else "Gefunden!")
+					Game.toast("Gefunden! Jetzt ganz langsam" if q != null and q.step().get("t", "") == "calm" else "Gefunden!")
 		"pull":
-			var p := ent_pos(s.ent)
+			var p := ent_pos(s.ent, q)
 			var done := false
 			if s.has("road"):
 				done = world.road_dist(p.x, p.z) > float(s.road)
@@ -480,33 +670,35 @@ func _step(dt: float) -> void:
 					s["from"] = p
 				done = WorldGen.flat_dist(p, s.from) > float(s.dist)
 			if not t.winch.attached and d < 28.0:
-				prompt = "%s Winde anhängen (langsam, Ziel vor dem Auto)" % Game.glyph("winch")
-				prompt_action = "winch"
+				q.prompt = "%s Winde anhängen (langsam, Ziel vor dem Auto)" % Game.glyph("winch")
+				q.action = "winch"
 			if done:
 				t.winch.detach()
-				_advance()
+				_advance(q)
+		"shoot":
+			_shoot(q, s, dt)
 		"calm":
-			_calm(s, d, dt)
+			_calm(q, s, d, dt)
 		"chase":
-			var car := nodes[s.ent] as PoacherCar
+			var car := q.nodes[s.ent] as PoacherCar
 			if not car.run:
 				if d < 100.0:
 					car.limit = 15.5
 					_crates = 0
 					_lost = 0.0
-					_flee(car, s.ent)
+					_flee(q, car, s.ent)
 				else:
-					prompt = "Näher ran: %d m" % int(d)
+					q.prompt = "Näher ran: %d m" % int(d)
 				return
 			if d < 30.0:
-				hold += dt / float(s.dur) * (1.3 if d < 18.0 else 1.0)
-				prompt = "Dranbleiben!"
+				q.hold += dt / float(s.dur) * (1.3 if d < 18.0 else 1.0)
+				q.prompt = "Dranbleiben!"
 			elif d < 80.0:
-				prompt = "Aufholen! %d m Abstand" % int(d)
+				q.prompt = "Aufholen! %d m Abstand" % int(d)
 			else:
-				hold = maxf(hold - dt * 0.03, 0.0)
-				prompt = "Sie hängen dich ab! %d m Abstand" % int(d)
-			if hold > 0.22 * (_crates + 1) and _crates < 3 and d < 45.0:
+				q.hold = maxf(q.hold - dt * 0.03, 0.0)
+				q.prompt = "Sie hängen dich ab! %d m Abstand" % int(d)
+			if q.hold > 0.22 * (_crates + 1) and _crates < 3 and d < 45.0:
 				if _crates == 0:
 					Game.toast("Vorsicht, sie werfen Kisten ab!")
 				_crates += 1
@@ -514,36 +706,36 @@ func _step(dt: float) -> void:
 			_lost = _lost + dt if d > 130.0 else maxf(_lost - dt, 0.0)
 			if _lost > 15.0 or car.at_end() and d > 80.0:
 				# Kein Scheitern, aber weniger Lohn
-				active.reward = int(active.reward * 0.6)
+				q.reward = int(q.reward * 0.6)
 				Game.toast("Abgehängt! Aber weit kamen sie nicht, der Motor ist verreckt")
 				car.surrender()
-				_advance()
-			elif hold >= 1.0 or car.at_end() or car.boxed > 2.0 and hold > 0.3:
+				_advance(q)
+			elif q.hold >= 1.0 or car.at_end() or car.boxed > 2.0 and q.hold > 0.3:
 				Game.toast("Eingekeilt, sie geben auf!" if car.boxed > 2.0 else "Der Motor kocht, sie halten an!")
 				car.surrender()
-				_advance()
+				_advance(q)
 		"wait":
-			var car := nodes[s.ent] as PoacherCar
+			var car := q.nodes[s.ent] as PoacherCar
 			if WorldGen.flat_dist(t.global_position, s.pos) > 22.0:
-				prompt = "Zurück zur Sperre!"
+				q.prompt = "Zurück zur Sperre!"
 				car.run = false
 				return
 			car.hide_away(false)
 			car.stop_for_truck = true
 			car.run = true
-			prompt = "Da kommen sie. Stehen bleiben!"
+			q.prompt = "Da kommen sie. Stehen bleiben!"
 			if car.v < 0.1 and d < 20.0 or car.at_end():
 				car.surrender()
-				_advance()
+				_advance(q)
 		"herd":
-			var hd := WorldGen.flat_dist(ent_pos(s.ent), s.pos)
-			prompt = "Herde ist noch %d m vom Wasser entfernt" % int(maxf(hd - float(s.r), 0.0))
+			var hd := WorldGen.flat_dist(ent_pos(s.ent, q), s.pos)
+			q.prompt = "Herde ist noch %d m vom Wasser entfernt" % int(maxf(hd - float(s.r), 0.0))
 			if hd < float(s.r):
-				_advance()
+				_advance(q)
 
 
-func _flee(car: PoacherCar, id: String) -> void:
-	for e: Dictionary in active.entities:
+func _flee(q: Quest, car: PoacherCar, id: String) -> void:
+	for e: Dictionary in q.entities:
 		if e.id != id:
 			continue
 		if car.flee(Game.truck.global_position, e.get("back", PackedVector2Array())):
@@ -553,51 +745,97 @@ func _flee(car: PoacherCar, id: String) -> void:
 	Game.sfx("radio")
 
 
-func _arrest_step(s: Dictionary, d: float) -> void:
+func _arrest_step(q: Quest, s: Dictionary, d: float) -> void:
 	var t := Game.truck
 	if arrest != null:
-		prompt = "Die Wildhüter nehmen die Jäger fest"
-		hold = arrest.progress()
+		q.prompt = "Die Wildhüter nehmen die Jäger fest"
+		q.hold = arrest.progress()
 		if arrest.secured:
-			_advance()
+			_advance(q)
 		return
-	hold = 0.0
+	q.hold = 0.0
 	if d > _reach(s):
 		return
-	var n: Node3D = nodes[s.ent]
+	var n: Node3D = q.nodes[s.ent]
 	if t.speed_kmh() > 3.0:
-		prompt = "Anhalten"
+		q.prompt = "Anhalten"
 	elif n is Camp or not (n as PoacherCar).people.is_empty():
-		prompt = ("%s %s" % [Game.glyph("interact"), s.prompt]).strip_edges()
-		prompt_action = "interact"
-		if Input.is_action_pressed("interact"):
-			_crew_out(s.ent)
+		q.prompt = ("%s %s" % [Game.glyph("interact"), s.prompt]).strip_edges()
+		q.action = "interact"
+		if _speaker == q and Input.is_action_pressed("interact"):
+			_crew_out(q, s.ent)
 
 
-func _board_step(s: Dictionary, d: float, dt: float) -> void:
+func _board_step(q: Quest, s: Dictionary, d: float, dt: float) -> void:
 	var near := d < _reach(s) + 14.0
 	var still := Game.truck.speed_kmh() < 3.0
 	arrest.board(dt, near and still)
-	prompt = "Zurück zu den Wildhütern" if not near else ("Alle steigen ein, kurz warten" if still else "Anhalten, damit alle einsteigen können")
+	q.prompt = "Zurück zu den Wildhütern" if not near else ("Alle steigen ein, kurz warten" if still else "Anhalten, damit alle einsteigen können")
 	if arrest.done:
-		_advance()
+		_advance(q)
 
 
-func _calm(s: Dictionary, d: float, dt: float) -> void:
+## Fotostopp: langsam heran, anhalten, die Gäste fotografieren von selbst.
+## Wer die Tiere aufscheucht, muss warten und verdirbt den Gästen die Laune.
+func _shoot(q: Quest, s: Dictionary, dt: float) -> void:
+	var h := _herd(s.herd)
+	var t := Game.truck
+	var d := h.nearest(t.global_position)
+	var v := t.speed_kmh()
+	# Ein stehendes Auto gehört nach kurzer Zeit zur Landschaft
+	h.calm = move_toward(h.calm, 0.5 if v < 2.0 else 1.0, dt * 0.25)
+	if d > 160.0:
+		q.hold = 0.0
+		q.upset = 0.0
+		return
+	if h.fleeing():
+		if q.upset <= 0.0:
+			q.cargo.q = maxf(float(q.cargo.q) - 0.15, 0.0)
+			q.hold = 0.0
+			Game.toast("Aufgescheucht! Die Gäste sind enttäuscht")
+		q.upset = 4.0
+	if q.upset > 0.0:
+		q.upset -= dt
+		q.prompt = "Die Tiere sind unruhig, kurz abwarten"
+		return
+	if d > float(s.r):
+		q.hold = maxf(q.hold - dt * 0.2, 0.0)
+		var top := h.top_speed(d)
+		q.prompt = "Zu schnell, das vertreibt sie!" if v > top + 4.0 and v > 6.0 else "Leise heran: noch %d m, höchstens %d km/h" % [ceili(d - float(s.r)), clampi(int(top / 5.0) * 5, 5, 40)]
+		return
+	if v > 2.0:
+		q.prompt = "Anhalten, dann fotografieren die Gäste"
+		return
+	q.prompt = "Die Gäste fotografieren" + ("" if d <= float(s.tight) else ", näher dran gibt bessere Bilder")
+	q.hold += dt / float(s.dur)
+	_click -= dt
+	if _click <= 0.0:
+		_click = randf_range(0.35, 1.3)
+		Game.sfx("shutter")
+	if q.hold >= 1.0:
+		var grade := 2 if d <= float(s.tight) else (1 if d <= lerpf(s.tight, s.r, 0.5) else 0)
+		var plus := int(roundf(q.reward * [0.0, 0.05, 0.12][grade]))
+		q.reward += plus
+		h.calm = 1.0
+		Game.toast(["Fotos im Kasten, die Tiere sind darauf recht klein", "Schöne Fotos! Die Gäste legen %d Münzen drauf" % plus, "Traumfotos! Die Gäste legen %d Münzen drauf" % plus][grade])
+		_advance(q)
+
+
+func _calm(q: Quest, s: Dictionary, d: float, dt: float) -> void:
 	var v := Game.truck.speed_kmh()
 	var top := float(s.get("kmh", 10.0))
 	var near := float(s.get("near", 50.0))
-	if d < near and v > top and _grace < float(s.get("grace", 2.0)):
-		_grace += dt        # erst einmal bremsen dürfen
+	if d < near and v > top and q.grace < float(s.get("grace", 2.0)):
+		q.grace += dt        # erst einmal bremsen dürfen
 	elif d < near and v > top:
-		stress = minf(stress + (v - top) * dt * 0.06, 1.0)
+		q.stress = minf(q.stress + (v - top) * dt * 0.06, 1.0)
 	else:
-		stress = maxf(stress - dt * 0.10, 0.0)
+		q.stress = maxf(q.stress - dt * 0.10, 0.0)
 	if d < near:
-		prompt = "%s %d %%" % [s.get("word", "Unruhe"), int(stress * 100.0)]
-	if stress >= 1.0:
-		stress = 0.0
-		var n: Node3D = nodes[s.ent]
+		q.prompt = "%s %d %%" % [s.get("word", "Unruhe"), int(q.stress * 100.0)]
+	if q.stress >= 1.0:
+		q.stress = 0.0
+		var n: Node3D = q.nodes[s.ent]
 		var away := n.global_position - Game.truck.global_position
 		away.y = 0.0
 		away = away.normalized().rotated(Vector3.UP, randf_range(-0.5, 0.5))
@@ -611,74 +849,77 @@ func _calm(s: Dictionary, d: float, dt: float) -> void:
 				break
 		Game.toast(s.get("fail", "Sie ist erschrocken und ein Stück weitergehumpelt"))
 	elif d < float(s.r) and v < 5.0:
-		_advance()
+		_advance(q)
 
 
-func _advance() -> void:
-	var s := active.step()
-	hold = 0.0
-	stress = 0.0
-	_grace = 0.0
-	active.idx += 1
+func _advance(q: Quest = null) -> void:
+	if q == null:
+		q = active
+	var s := q.step()
+	q.hold = 0.0
+	q.stress = 0.0
+	q.grace = 0.0
+	q.idx += 1
 	stepped.emit()
 	for a: Array in s.get("do", []):
 		match a[0]:
 			"load":
-				active.cargo = (a[1] as Dictionary).duplicate()
+				q.cargo = (a[1] as Dictionary).duplicate()
 				_apply_cargo()
-				Game.toast(("%s: angekuppelt" if active.cargo.has("trailer") else "%s: an Bord") % active.cargo.get("name", "Ladung"))
+				Game.toast(("%s: angekuppelt" if q.cargo.has("trailer") else "%s: an Bord") % q.cargo.get("name", "Ladung"))
 			"unload":
-				active.set_meta("q", active.cargo.get("q", 1.0))
-				if active.cargo.has("crew"):
-					_hand_over(active.cargo)
-				active.cargo = {}
+				q.set_meta("q", q.cargo.get("q", 1.0))
+				if q.cargo.has("crew"):
+					_hand_over(q.cargo)
+				q.cargo = {}
 				_apply_cargo()
 			"remove":
-				if nodes.has(a[1]):
-					(nodes[a[1]] as Node).queue_free()
-					nodes.erase(a[1])
-				active.entities = active.entities.filter(func(e: Dictionary) -> bool: return e.id != a[1])
+				if q.nodes.has(a[1]):
+					(q.nodes[a[1]] as Node).queue_free()
+					q.nodes.erase(a[1])
+				q.entities = q.entities.filter(func(e: Dictionary) -> bool: return e.id != a[1])
 			"arrest":
-				var n: Node = nodes.get(a[1])
+				var n: Node = q.nodes.get(a[1])
 				if n is Camp or n is PoacherCar:
 					n.call("surrender")
 			"crew_in":
 				if arrest != null:
-					active.cargo["caught"] = arrest.seeds
-					active.cargo["mass"] = float(active.cargo.mass) + 75.0 * arrest.seeds.size()
+					q.cargo["caught"] = arrest.seeds
+					q.cargo["mass"] = float(q.cargo.mass) + 75.0 * arrest.seeds.size()
 					arrest.queue_free()
 					arrest = null
-				active.cargo.erase("out")
+				q.cargo.erase("out")
 				_apply_cargo()
 			"build":
 				_set_stage(int(a[1]), int(a[2]))
 			"say":
 				Game.toast(a[1])
 			"timer":
-				active.time_left = a[1]
-	if active.idx >= active.steps.size():
-		_finish()
+				q.time_left = a[1]
+	if q.idx >= q.steps.size():
+		_finish(q)
 	else:
+		_refocus()
 		Game.sfx("step")
 		Game.save_game()
 
 
 ## Die Wildhüter steigen aus und nehmen die Jäger fest.
-func _crew_out(id: String) -> void:
-	active.cargo["out"] = true
+func _crew_out(q: Quest, id: String) -> void:
+	q.cargo["out"] = true
 	_apply_cargo()
 	Game.sfx("door")
-	var n := nodes[id] as Node3D
+	var n := q.nodes[id] as Node3D
 	n.call("surrender")
 	var who: Array[Person] = (n as Camp).people if n is Camp else (n as PoacherCar).people
 	var at: Array[Vector3] = []
-	for i in int(active.cargo.crew):
+	for i in int(q.cargo.crew):
 		var o := Game.truck.global_transform * Vector3(1.5, 0, 0.1 + 0.9 * i)
 		at.append(world.ground(o.x, o.z))
 	arrest = Arrest.new()
 	add_child(arrest)
 	arrest.global_position = n.global_position
-	arrest.setup(who, n.call("obstacles"), int(active.cargo.crew), at)
+	arrest.setup(who, n.call("obstacles"), int(q.cargo.crew), at)
 	who.clear()
 
 
@@ -709,19 +950,19 @@ func _hand_over(c: Dictionary) -> void:
 		p.go_inside(door, home)
 
 
-func _finish() -> void:
-	var q := active
+func _finish(q: Quest = null) -> void:
+	if q == null:
+		q = active
 	var quality: float = q.get_meta("q", 1.0)
 	var intro_before := intro()
-	var pay := int(q.reward * (0.4 + 0.6 * quality) * (0.6 if q.late else 1.0))
+	var pay := int(q.reward * (0.4 + 0.6 * quality) * (0.6 if q.late else 1.0) * (COMBO if q.combo else 1.0))
 	Game.money += pay
 	Game.rep += q.rep if quality > 0.5 and not q.late else maxi(q.rep / 2, 1)
 	Game.done_count += 1
-	if salts.get("intro_on", false):
-		salts["intro_on"] = false
+	if q.extra == "intro":
 		salts["intro"] = intro_before + 1
 	_log(q, "late" if q.late else "done", pay, quality)
-	_clear()
+	_clear(q)
 	finished.emit(q, pay, quality)
 	Game.sfx("success")
 	Game.save_game()
@@ -729,7 +970,7 @@ func _finish() -> void:
 
 # --- Objekte --------------------------------------------------------------
 
-func _spawn(e: Dictionary) -> void:
+func _spawn(q: Quest, e: Dictionary) -> void:
 	var n: Node3D
 	var p: Vector3 = e.pos
 	match e.kind:
@@ -745,14 +986,14 @@ func _spawn(e: Dictionary) -> void:
 			add_child(c)
 			c.setup(world, int(e.seed))
 			c.place(p)
-			nodes[e.id] = c
+			q.nodes[e.id] = c
 			return
 		"pcar":
 			var c := PoacherCar.new()
 			add_child(c)
 			c.setup(world, e.path, p, int(e.seed))
-			c.hide_away(e.get("hide", false) and active.idx <= 2)   # ab der Sperre sichtbar
-			nodes[e.id] = c
+			c.hide_away(e.get("hide", false) and q.idx <= 2)   # ab der Sperre sichtbar
+			q.nodes[e.id] = c
 			return
 		"antelope":
 			n = Models.animal("antelope")
@@ -762,7 +1003,7 @@ func _spawn(e: Dictionary) -> void:
 			add_child(h)
 			h.setup(world, "cattle", p, 7, 5)
 			h.goal = e.goal
-			nodes[e.id] = h
+			q.nodes[e.id] = h
 			return
 		_:
 			n = _body(e)
@@ -774,7 +1015,7 @@ func _spawn(e: Dictionary) -> void:
 		n.global_position = p
 		n.rotation.y = e.yaw
 	n.reset_physics_interpolation()
-	nodes[e.id] = n
+	q.nodes[e.id] = n
 
 
 func _body(e: Dictionary) -> RigidBody3D:
@@ -837,37 +1078,52 @@ func _body(e: Dictionary) -> RigidBody3D:
 
 
 func to_dict() -> Dictionary:
-	if active == null:
-		return {"salts": salts}
-	for e: Dictionary in active.entities:
-		var n: Node3D = nodes.get(e.id)
-		if n == null or not is_instance_valid(n):
-			continue
-		if n is Herd:
-			e.pos = (n as Herd).center()
+	var d := {"salts": salts}
+	var more: Array = []
+	for q in running:
+		for e: Dictionary in q.entities:
+			var n: Node3D = q.nodes.get(e.id)
+			if n == null or not is_instance_valid(n):
+				continue
+			if n is Herd:
+				e.pos = (n as Herd).center()
+			else:
+				e.pos = n.global_position
+				e["basis"] = n.global_basis
+		if q == active:
+			d["active"] = q.to_dict()
 		else:
-			e.pos = n.global_position
-			e["basis"] = n.global_basis
-	return {"salts": salts, "active": active.to_dict()}
+			more.append(q.to_dict())
+	if not more.is_empty():
+		d["more"] = more
+	return d
 
 
 func restore(d: Dictionary) -> void:
 	salts = d.get("salts", {})
 	_cache.clear()
 	show_wells()
-	if d.has("active"):
-		active = Quest.from_dict(d.active)
-		for e: Dictionary in active.entities:
-			_spawn(e)
-		_apply_cargo()
-		if active.cargo.get("out", false):
-			if active.step().get("crew", false):
-				# Mitten in der Festnahme gespeichert: Die Wildhüter sitzen wieder im Auto
-				active.cargo.erase("out")
-				_apply_cargo()
-			else:
-				_crew_out(active.step().get("ent", active.entities[0].id))
-				arrest.skip_to_secured()
-		var s := active.step()
-		if s.get("crew", false) and nodes.get(s.ent) is PoacherCar:
-			(nodes[s.ent] as PoacherCar).surrender()
+	if not d.has("active"):
+		return
+	for x: Dictionary in [d.active] + (d.get("more", []) as Array):
+		var q := Quest.from_dict(x)
+		running.append(q)
+		for e: Dictionary in q.entities:
+			_spawn(q, e)
+	var q := running[0]
+	active = q
+	if salts.get("intro_on", false):
+		q.extra = "intro"         # Spielstände, die nur einen Auftrag kannten
+	salts.erase("intro_on")
+	_apply_cargo()
+	if q.cargo.get("out", false):
+		if q.step().get("crew", false):
+			# Mitten in der Festnahme gespeichert: Die Wildhüter sitzen wieder im Auto
+			q.cargo.erase("out")
+			_apply_cargo()
+		else:
+			_crew_out(q, q.step().get("ent", q.entities[0].id))
+			arrest.skip_to_secured()
+	var s := q.step()
+	if s.get("crew", false) and q.nodes.get(s.ent) is PoacherCar:
+		(q.nodes[s.ent] as PoacherCar).surrender()

@@ -24,6 +24,7 @@ const HELP := [
 	["Licht", "D-Pad links", "H"],
 	["Radio: an, nächster Sender (halten: aus)", "L3 (linker Stick)", "B"],
 	["Tagebuch", "R3 (rechter Stick)", "T"],
+	["Nächstes Ziel (mehrere Aufträge)", "im Tagebuch", "Q"],
 	["Karte / Pause", "View / Menu", "M / Esc"],
 ]
 
@@ -36,7 +37,9 @@ const TOUCH_HELP := [
 	["Anzeige unten", "Tempo, Gang und Tank. Der Zustand des Autos erscheint, wenn er schlecht ist, ausführlich steht alles unter Pause."],
 	["Antrieb", "2H für die Piste, 4H fürs Gelände, 4L für Schlamm und Steigungen. Sperren helfen beim Freikommen."],
 	["Winde", "Erscheint, wenn ein Ankerpunkt in Reichweite ist. Danach Einziehen oder Nachgeben halten."],
-	["Auftrag", "Steht oben links. Antippen öffnet das Tagebuch."],
+	["Aufträge", "Stehen oben links. Antippen öffnet das Tagebuch. Laufen mehrere, wechselt ein Tipp auf die kleine Zeile das Ziel."],
+	["Kombinieren", "Fahrgäste, Ladung und Anhänger gehen zusammen und bringen 15 % mehr Lohn."],
+	["Fotosafari", "Langsam heranfahren und anhalten, die Gäste fotografieren von selbst. Näher dran gibt mehr Lohn, aber scheuch die Tiere nicht auf."],
 	["Radio", "Antippen: an, nächster Sender. Halten: aus."],
 ]
 
@@ -66,9 +69,9 @@ func _main() -> void:
 			_v.add_child(UiKit.label(info, 16))
 		_v.add_child(UiKit.button("Weiterfahren", func() -> void: resume.emit()))
 		_v.add_child(UiKit.button("Tagebuch", func() -> void: journal.emit()))
-		if Game.quests.active != null:
-			_v.add_child(UiKit.button("Auftrag abbrechen: " + Game.quests.active.title, func() -> void:
-				Game.quests.abandon()
+		for q in Game.quests.running:
+			_v.add_child(UiKit.button("Auftrag abbrechen: " + q.title, func() -> void:
+				Game.quests.abandon(q)
 				resume.emit()))
 		_v.add_child(UiKit.button("Abschleppen lassen (40 Münzen)", func() -> void: tow.emit()))
 	else:

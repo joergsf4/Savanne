@@ -69,15 +69,16 @@ func _draw() -> void:
 		draw_string_outline(f, at, p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, UiKit.PAPER)
 		draw_string(f, at, p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiKit.INK)
 	var q := Game.quests
-	if q != null and q.active != null:
-		var t := q.target_pos()
+	for run: Quest in (q.running if q != null else ([] as Array[Quest])):
+		var t := q.target_pos(run)
 		if t != Vector3.INF:
 			var c: Vector2 = m.call(t.x, t.z)
-			var area := float(q.active.step().get("area", 0.0))
+			var area := float(run.step().get("area", 0.0))
 			if area > 0.0:
 				draw_circle(c, area / WorldGen.SIZE_M * s, Color(1, 0.7, 0.2, 0.35))
 			var pulse := 12.0 + 3.0 * sin(Time.get_ticks_msec() * 0.005)
-			draw_arc(c, pulse, 0, TAU, 24, Color(0.85, 0.15, 0.05), 3.0, true)
+			var main_goal := run == q.active
+			draw_arc(c, pulse if main_goal else 11.0, 0, TAU, 24, Color(0.85, 0.15, 0.05, 1.0 if main_goal else 0.6), 3.0 if main_goal else 2.0, true)
 	if Game.truck != null:
 		var tp := Game.truck.global_position
 		var c: Vector2 = m.call(tp.x, tp.z)

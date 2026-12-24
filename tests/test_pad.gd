@@ -74,8 +74,9 @@ func run() -> void:
 	await btn(JOY_BUTTON_A)
 	runner.check(Game.quests.active == old, "A auf einem offenen Auftrag wählt erst den Annehmen-Knopf")
 	await btn(JOY_BUTTON_A)
-	runner.check(Game.quests.active != null and Game.quests.active != old and main._overlay == null and not get_tree().paused, "zweites A wechselt den Auftrag")
-	Game.quests.abandon()
+	runner.check(Game.quests.active != null and Game.quests.active != old and main._overlay == null and not get_tree().paused, "zweites A nimmt den Auftrag dazu oder wechselt")
+	while Game.quests.active != null:
+		Game.quests.abandon()
 	await btn(JOY_BUTTON_RIGHT_STICK)
 	await btn(JOY_BUTTON_A)
 	await btn(JOY_BUTTON_A)
