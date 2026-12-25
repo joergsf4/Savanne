@@ -65,6 +65,13 @@ static func cargo(kind: String) -> MeshInstance3D:
 			k.box(Vector3(0, 0.22, -0.255), Vector3(0.06, 0.20, 0.022), Color(0.15, 0.55, 0.35))
 			for sx: float in [-1.0, 1.0]:
 				k.box(Vector3(sx * 0.37, 0.24, 0), Vector3(0.04, 0.05, 0.20), DARK)
+		"jug":
+			k.cyl(Vector3.ZERO, Vector3(0, 0.05, 0), 0.24, 0.24, THATCH, 12)      # Strohring, damit er nicht kippt
+			var m := k.instance()
+			var jug := MeshInstance3D.new()
+			jug.mesh = Folk.prop("jug")
+			m.add_child(jug)
+			return m
 		"tire":
 			k.cyl(Vector3(0, 0.0, 0), Vector3(0, 0.05, 0), 0.32, 0.38, DARK.lightened(0.06), 14)
 			k.cyl(Vector3(0, 0.05, 0), Vector3(0, 0.19, 0), 0.38, 0.38, DARK.lightened(0.03), 14)

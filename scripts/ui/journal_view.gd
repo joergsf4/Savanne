@@ -207,7 +207,7 @@ func _show(e: Dictionary) -> void:
 	_scroll.scroll_vertical = 0
 	var st: Array = STATES[e.state]
 	_page.add_child(UiKit.label(e.title, 26, UiKit.ACCENT))
-	_page.add_child(UiKit.label("%s   Auftrag aus: %s" % [QuestFactory.LABELS[e.kind], e.place], 16, Color(UiKit.INK, 0.7)))
+	_page.add_child(UiKit.label(("%s, in der Nähe von: %s" if e.kind == "way" else "%s   Auftrag aus: %s") % [QuestFactory.LABELS[e.kind], e.place], 16, Color(UiKit.INK, 0.7)))
 	_page.add_child(UiKit.label("Status: %s" % st[0], 20, st[1]))
 	_page.add_child(UiKit.label(e.text, 18))
 	if e.has("q"):
@@ -237,7 +237,7 @@ func _live(q: Quest, running: bool) -> void:
 	else:
 		var pl: Dictionary = Game.world.places[q.place]
 		_page.add_child(UiKit.label("Auftraggeber: %s, %s entfernt" % [pl.name, UiKit.dist(WorldGen.flat_dist(pl.pos, Game.truck.global_position))], 18))
-	_page.add_child(UiKit.label("Lohn: bis %d Münzen, Ansehen +%d" % [q.reward if running else Game.quests.pay_of(q), q.rep], 18))
+	_page.add_child(UiKit.label("Ein kleiner Dank, Ansehen +%d" % q.rep if q.kind == "way" else "Lohn: bis %d Münzen, Ansehen +%d" % [q.reward if running else Game.quests.pay_of(q), q.rep], 18))
 	if running:
 		if q.combo:
 			_page.add_child(UiKit.label("Kombiniert gefahren: %d %% Zuschlag" % (roundi(Game.quests.combo() * 100.0) - 100), 18, STATES.done[1]))
@@ -255,8 +255,8 @@ func _live(q: Quest, running: bool) -> void:
 		return
 	if not out.is_empty():
 		_page.add_child(UiKit.label(Game.quests.why_not(q) + ".", 18, STATES.aborted[1]))
-		text = "Stattdessen annehmen und abbrechen: %s (Ansehen -%d)" % [", ".join(out.map(func(o: Quest) -> String: return o.title)), out.size() * 2]
-	elif not Game.quests.running.is_empty():
+		text = "Stattdessen annehmen und abbrechen: %s (Ansehen -%d)" % [", ".join(out.map(func(o: Quest) -> String: return o.title)), out.filter(func(o: Quest) -> bool: return o.extra != "way").size() * 2]
+	elif not Game.quests.jobs().is_empty():
 		text = "Dazu annehmen (alle zusammen: %d %% mehr Lohn)" % (roundi(Game.quests.combo() * 100.0) - 100)
 	take = UiKit.button(text, _take.bind(q))
 	take.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -277,9 +277,11 @@ func _past(e: Dictionary) -> void:
 		_task(tasks[i], "done" if e.state != "aborted" or i < int(e.idx) else "aborted")
 	_page.add_child(UiKit.label("Tag %d, %02d:%02d Uhr" % [e.day, int(e.clock), int(fmod(float(e.clock), 1.0) * 60.0)], 18))
 	if e.state == "aborted":
-		_page.add_child(UiKit.label("Ansehen -2", 18))
+		if e.kind != "way":
+			_page.add_child(UiKit.label("Ansehen -2", 18))
 	else:
-		_page.add_child(UiKit.label("Lohn: %d von %d Münzen" % [e.pay, e.reward], 18))
+		if e.kind != "way":
+			_page.add_child(UiKit.label("Lohn: %d von %d Münzen" % [e.pay, e.reward], 18))
 		if float(e.quality) < 0.995:
 			_page.add_child(UiKit.label("Zustand bei der Ankunft: %d %%" % int(float(e.quality) * 100.0), 18))
 		for s: Array in e.get("stars", []):

@@ -128,6 +128,8 @@ func _update(k: float) -> void:
 
 ## Allrad, Sperre Mitte, Sperre hinten, Licht, Handbremse
 func _draw_lamps() -> void:
+	if _lamp_state.is_empty():     # gerade umgestiegen, _process war noch nicht dran
+		return
 	var l: Array = [
 		[_lamp_state[0], _lamp_state[1], Color(0.55, 0.90, 0.50)],
 		["M", _lamp_state[2] > 0, UiKit.GOLD],

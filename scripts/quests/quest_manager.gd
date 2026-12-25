@@ -34,6 +34,8 @@ var prompt := ""
 var prompt_action := ""     ## Aktion, die der Hinweis verlangt (zum Antippen)
 var hold: float:
 	get:
+		if wayside != null and wayside.hold > 0.0:
+			return wayside.hold
 		var q := _speaker if _speaker != null else active
 		return q.hold if q != null else 0.0
 	set(v):
@@ -49,6 +51,7 @@ var _tour := {}                ## Gäste, die zum Fotografieren draußen sind
 var _still := 0.0              ## so lange steht der Wagen schon beim Fotostopp
 var settlements: Array[Settlement] = []
 var bridges: Array[BridgeWork] = []
+var wayside: Wayside           ## Begegnungen am Wegesrand
 var campaign: Campaign         ## Hauptgeschichte: was wo gebaut wird
 var _crates := 0
 var _lost := 0.0               ## Sekunden ohne Anschluss an den Fluchtwagen
@@ -165,6 +168,11 @@ func _feast(id: int) -> void:
 			Game.day += 1
 		Game.clock = 18.2
 	finale.emit(str(world.places[id].name))
+
+
+## Laufende Aufträge ohne Begegnungen am Wegesrand; nur sie zählen als kombiniert
+func jobs() -> Array[Quest]:
+	return running.filter(func(q: Quest) -> bool: return q.extra != "way")
 
 
 func combo() -> float:
@@ -468,20 +476,28 @@ func start(q: Quest) -> void:
 			salts["night"] = _evening()
 		"board":
 			_taken(q.place, int(salts.get(q.place, 0))).append(q.title)
-	q.reward = pay_of(q)
-	_pinned = null
+	var way := q.extra == "way"
+	if not way:
+		q.reward = pay_of(q)
+		_pinned = null
+	elif q.steps[0].t != "act":
+		# Bis der Einsatz vorbei ist, gilt er als Ziel; danach wieder das vorher gewählte
+		q.set_meta("pin", _pinned)
+		_pinned = q
 	active = q
-	if running.size() > 1:
-		for o in running:
+	if not way and jobs().size() > 1:
+		for o in jobs():
 			o.combo = true
 	radio = null
 	_lost = 0.0
 	if campaign.perk("radio"):
 		_narrow(q)
 	for e: Dictionary in q.entities:
-		_spawn(q, e)
-	Twists.plan(q)
-	started.emit(q)
+		if not q.nodes.has(e.id):
+			_spawn(q, e)
+	if not way:
+		Twists.plan(q)
+		started.emit(q)
 	Game.sfx("accept")
 
 
@@ -499,7 +515,8 @@ func abandon(q: Quest = null) -> void:
 	if q == null:
 		q = active
 	if q != null:
-		Game.rep = maxi(Game.rep - 2, 0)
+		if q.extra != "way":
+			Game.rep = maxi(Game.rep - 2, 0)
 		_log(q, "aborted", 0, 0.0)
 		_clear(q)
 		Game.toast("Auftrag abgebrochen")
@@ -542,6 +559,8 @@ func _clear(q: Quest = null) -> void:
 	if q.extra == "board" and not running.any(func(o: Quest) -> bool: return o.extra == "board" and o.place == q.place):
 		salts[q.place] = int(salts.get(q.place, 0)) + 1
 	_apply_cargo()
+	if _pinned == q:
+		_pinned = q.get_meta("pin") if q.has_meta("pin") else null
 	_refocus()
 	if q.kind == "main":
 		show_sites()
@@ -742,7 +761,7 @@ func _get_out(q: Quest, k: String) -> void:
 		_move.people.append(p)
 		board.leave(p, x[2], _arrived(_move, func() -> void:
 			if x == l[0]:
-				p.figure.hold(pack)
+				p.figure.hold(pack, "jug" if q.cargo.get("model", "") == "jug" else "")
 			if k == "out" and q.step().has("site"):
 				q.set_meta("arrived", q.get_meta("arrived", []) + [p])     # bleibt auf der Baustelle
 			elif k == "out":
@@ -943,12 +962,16 @@ func _await(q: Quest) -> void:
 	for p: Variant in here:
 		if not is_instance_valid(p):
 			continue
-		# Vor dem heranrollenden Wagen Platz machen
-		var o: Vector3 = (p as Person).global_position - Game.truck.global_position
-		o.y = 0.0
-		if o.length() < 3.0 and Game.truck.speed_kmh() > 3.0 and not (p as Person).walking():
-			var g := (p as Person).global_position + o.normalized() * 2.5
-			(p as Person).walk_to(world.ground(g.x, g.z))
+		dodge(p)
+
+
+## Vor dem heranrollenden Wagen Platz machen
+func dodge(p: Person) -> void:
+	var o := p.global_position - Game.truck.global_position
+	o.y = 0.0
+	if o.length() < 3.0 and Game.truck.speed_kmh() > 3.0 and not p.walking():
+		var g := p.global_position + o.normalized() * 2.5
+		p.walk_to(world.ground(g.x, g.z))
 
 
 ## Kommt aus dem Haus, wenn der Wagen schon da ist, sonst steht die Person bereits am Platz
@@ -1168,6 +1191,7 @@ func _process(dt: float) -> void:
 		return
 	prompt = ""
 	prompt_action = ""
+	var free := radio == null      # derselbe Tastendruck soll nicht zweimal gelten
 	for n in get_tree().get_nodes_in_group("leftover"):
 		if ((n as Herd).center() if n is Herd else (n as Node3D).global_position).distance_to(Game.truck.global_position) > 180.0:
 			n.queue_free()
@@ -1175,6 +1199,8 @@ func _process(dt: float) -> void:
 	if running.is_empty():
 		_speaker = null
 		_radio(dt)
+		if wayside != null:
+			wayside.step(dt, free and radio == null)
 		return
 	if radio != null:
 		_answer(dt)
@@ -1212,6 +1238,8 @@ func _process(dt: float) -> void:
 		# auch wenn er gerade fertig wurde, sonst öffnet derselbe Tastendruck das Ortsmenü
 		prompt = say.prompt
 		prompt_action = say.action
+	if wayside != null:
+		wayside.step(dt, free and radio == null and say == null and _move.is_empty())
 
 
 func _answer(dt: float) -> void:
@@ -1821,9 +1849,42 @@ func _crew_out(q: Quest, id: String, quick := false) -> void:
 			board.leave(arrest.rangers[i], i)
 
 
+## Hilfe am Wegesrand: ein kleiner Dank, sonst zählt sie nirgends mit
+func thank(q: Quest) -> void:
+	Stars.total()        # alte Spielstände zählen Sterne aus dem Tagebuch, vor dem neuen Eintrag
+	var t := Game.truck
+	var quality: float = q.get_meta("q", 1.0)
+	var pay := int(q.reward * (0.4 + 0.6 * quality))
+	var gift := "%d Münzen" % pay
+	var fuel := minf(float(q.run.get("diesel", 0.0)), t.tank_size() - t.fuel)
+	if fuel >= 2.0:
+		t.fuel += fuel
+		pay = 0
+		gift = "%d Liter Diesel" % roundi(fuel)
+	Game.money += pay
+	Game.rep += q.rep
+	q.thanks += " Zum Dank gibt es %s." % gift
+	_log(q, "done", pay, quality)
+	var who: Variant = q.nodes.get("who")
+	if is_instance_valid(who) and who is Person:
+		(who as Person).figure.hold()
+		(who as Person).pose = "cheer"
+	var goat: Variant = q.nodes.get("goat")
+	if is_instance_valid(goat) and is_instance_valid(who):
+		var h: Vector3 = (who as Node3D).global_position
+		(goat as Stray).go_home(h)
+	_clear(q)
+	Game.toast(q.thanks)
+	Game.sfx("success")
+	Game.save_game()
+
+
 func _finish(q: Quest = null) -> void:
 	if q == null:
 		q = active
+	if q.extra == "way":
+		thank(q)
+		return
 	var quality: float = q.get_meta("q", 1.0)
 	var intro_before := intro()
 	if q.kind == "school":
@@ -1897,6 +1958,10 @@ func _spawn(q: Quest, e: Dictionary) -> void:
 		"antelope":
 			n = Models.animal("antelope")
 			(n as Critter).run_alone(7, true)
+		"goat":
+			var g := Stray.new()
+			g.setup(int(e.get("seed", 1)))
+			n = g
 		"cattle":
 			var h := Herd.new()
 			add_child(h)
@@ -2003,7 +2068,7 @@ func _body(e: Dictionary) -> RigidBody3D:
 			b.add_child(k.instance())
 		_:
 			b.mass = 1250.0
-			b.hold = 5500.0 if e.kind == "stuck" else 0.0
+			b.hold = float(e.get("hold", 5500.0 if e.kind == "stuck" else 0.0))
 			var x := BoxShape3D.new()
 			x.size = Vector3(1.55, 0.95, 3.7)
 			cs.shape = x

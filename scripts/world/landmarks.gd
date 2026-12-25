@@ -16,6 +16,7 @@ var _net := AStar2D.new()
 func setup(w: WorldGen) -> void:
 	world = w
 	_rng.seed = hash([w.seed_value, "wegmarken"])
+	add_to_group("landmarks")
 	add_child(_body)
 	_signposts()
 	_fords()

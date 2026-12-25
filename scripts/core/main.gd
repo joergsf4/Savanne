@@ -24,6 +24,7 @@ var _load_bar: ProgressBar
 var _save := {}
 var radio: CarRadio
 var traffic: Traffic
+var wayside: Wayside
 var _settlements: Array[Settlement] = []
 var _place := {}
 var attract_on := not Game.auto_test   ## Vorführung im Titel nach kurzer Ruhe
@@ -324,6 +325,9 @@ func _build() -> void:
 	traffic = Traffic.new()
 	root.add_child(traffic)
 	traffic.setup(world, truck, qm)
+	wayside = Wayside.new()
+	root.add_child(wayside)
+	wayside.setup(qm, traffic)
 	cam = ChaseCamera.new()
 	cam.truck = truck
 	root.add_child(cam)

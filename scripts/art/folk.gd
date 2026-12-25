@@ -311,7 +311,7 @@ static func _build(role: String, i: int) -> Dictionary:
 					far.c.append(e.c[v])
 		p["mesh"] = k.commit()
 		p.erase("k")
-	return {"parts": parts, "far": far.commit(), "scale": scl, "kid": kid, "old": old, "role": role, "head": 1.32 if kid else 1.06}
+	return {"parts": parts, "far": far.commit(), "scale": scl, "kid": kid, "old": old, "role": role, "skin": skin, "head": 1.32 if kid else 1.06}
 
 
 # --- Hilfsformen ------------------------------------------------------------------
@@ -474,6 +474,21 @@ static func _hand(k: MeshKit, m: float, skin: Color, kid: bool) -> void:
 		limb(k, [a, b, c], [.0088 * fat, .0082 * fat, .0062 * fat], 5, skin)
 	limb(k, [Vector3(m * .004, -.010, -.018), Vector3(m * .011, -.036, -.039), Vector3(m * .016, -.062, -.043)], [.0120, .0105 * fat, .0070 * fat], 5, skin)
 	fine(k, from)
+
+
+## Faust mit gestrecktem Daumen (rechts). Handgelenk im Ursprung, Unterarm zeigt nach +X, Daumen nach +Y
+static func thumb(skin: Color) -> Mesh:
+	var key := "thumb" + skin.to_html()
+	if not _props.has(key):
+		var k := MeshKit.new()
+		k.jitter = .015
+		k.blob(Vector3(.040, 0, 0), Vector3(.046, .036, .030), skin, 8, 5, 0.0)
+		for j in 4:
+			var y := .024 - j * .016
+			limb(k, [Vector3(.062, y, .020), Vector3(.080, y, -.004), Vector3(.060, y, -.030), Vector3(.034, y, -.026)], [.0092, .0095, .0090, .0080], 5, skin.darkened(.04 * (j % 2)))
+		limb(k, [Vector3(.030, .018, -.014), Vector3(.044, .050, -.016), Vector3(.036, .088, -.012)], [.0135, .0120, .0085], 6, skin)
+		_props[key] = k.commit()
+	return _props[key]
 
 
 ## Fuß, Drehpunkt am Knöchel, Sohle bei y = -0.04

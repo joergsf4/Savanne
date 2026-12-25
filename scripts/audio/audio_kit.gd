@@ -62,6 +62,7 @@ func _ready() -> void:
 		"drum": [[0.0, 0.32, 128.0, 78.0, 0.75, 11.0, 0], [0.0, 0.05, 700.0, 420.0, 0.45, 60.0, 1]],
 		"drum_hi": [[0.0, 0.16, 265.0, 215.0, 0.50, 24.0, 0], [0.0, 0.04, 1300.0, 900.0, 0.45, 80.0, 1]],
 		"pound": [[0.0, 0.14, 160.0, 105.0, 0.65, 28.0, 0], [0.0, 0.07, 620.0, 420.0, 0.50, 48.0, 1]],
+		"goat": _bleat(),
 		"hooves": _gallop(),
 		"wings": _flap(),
 		"lion": [[0.0, 1.5, 92.0, 128.0, 0.55, 1.2, 0], [0.0, 1.5, 230.0, 330.0, 0.80, 1.3, 1], [1.7, 0.8, 100.0, 82.0, 0.45, 3.0, 0], [1.7, 0.8, 260.0, 210.0, 0.65, 3.0, 1], [2.6, 0.6, 96.0, 78.0, 0.30, 4.0, 0], [2.6, 0.6, 250.0, 200.0, 0.45, 4.0, 1]],
@@ -368,6 +369,18 @@ func _load_layer() -> PackedFloat32Array:
 
 ## Zweiklanghupe: zwei Membranen, etwas rau und leicht gegeneinander verstimmt. Eine Sekunde
 ## enthält ganze Schwingungen, deshalb läuft sie ohne Knacken im Kreis.
+## Meckern: ein Ton in schnellen, kurzen Stößen, der am Ende absinkt
+static func _bleat() -> Array:
+	var o: Array = []
+	for i in 8:
+		var f := 470.0 - i * 9.0
+		var a := 0.34 if i > 0 and i < 6 else 0.22
+		o.append([i * 0.085, 0.10, f, f * 0.97, a, 18.0, 0])
+		o.append([i * 0.085, 0.10, f * 2.0, f * 1.95, a * 0.7, 20.0, 0])
+		o.append([i * 0.085, 0.10, f * 3.0, f * 2.9, a * 0.4, 22.0, 0])
+	return o
+
+
 func _horn() -> PackedFloat32Array:
 	if not _horn_raw.is_empty():
 		return _horn_raw

@@ -48,7 +48,7 @@ func _fill() -> void:
 		var head := "Gleiches Ziel, " if q.extra == "mate" else ""
 		if q.kind == "main":
 			head = "Kapitel %d, " % qm.campaign.chapter()
-		var pay := int(qm.pay_of(q) * (qm.combo() if no == "" and not qm.running.is_empty() else 1.0))
+		var pay := int(qm.pay_of(q) * (qm.combo() if no == "" and not qm.jobs().is_empty() else 1.0))
 		var ob := _wide(left, "%s%s, %s: %s\n%s\n%s%s" % [head, QuestFactory.LABELS[q.kind], Stars.LEVELS[q.level], q.title, q.text, "Bonusstern: %s\n" % Stars.text(q) if no == "" and not q.bonus.is_empty() else "", ("Lohn bis %d Münzen" % pay if no == "" else no + ".") + _ideal(q)], _take.bind(q), 540.0)
 		ob.disabled = no != ""
 	_works(left)

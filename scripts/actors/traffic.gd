@@ -40,7 +40,7 @@ func order() -> void:
 
 
 func busy() -> bool:
-	if quests.boarding():
+	if quests.boarding() or quests.wayside != null and quests.wayside.open != null:
 		return true
 	for q in quests.running:
 		if str(q.step().get("t", "")) in NO:

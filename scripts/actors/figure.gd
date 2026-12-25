@@ -21,7 +21,7 @@ const FINE := 45.0                            ## so weit federn die Hände nach
 const SHAFT := {"stick": [0.0, 0.88], "hoe": [0.28, 0.75], "broom": [0.22, 0.80], "pestle": [0.30, 0.70]}
 const TWO := ["plan", "camera", "phone", "binocular", "hay", "cloth", "medbox"]
 ## Mimik: Brauen hoch, Brauen schief, Mund (0 zu, 1 redet, 2 lacht, 3 singt, 4 erschrocken)
-const MOOD := {"cheer": [.007, 0.0, 2], "dance": [.005, .05, 3], "clap": [.004, 0.0, 3], "wave": [.007, 0.0, 2], "laugh": [.005, 0.0, 2],
+const MOOD := {"cheer": [.007, 0.0, 2], "dance": [.005, .05, 3], "clap": [.004, 0.0, 3], "wave": [.007, 0.0, 2], "hitch": [.006, 0.0, 2], "laugh": [.005, 0.0, 2],
 	"tell": [.005, .08, 1], "talk": [.002, .05, 0], "selfie": [.006, 0.0, 0], "skip": [.005, 0.0, 2], "surrender": [.008, 0.0, 4], "kneel_up": [.007, .06, 0],
 	"cuffed": [-.003, 0.0, 0], "captive": [-.005, 0.0, 0], "cuff": [-.005, 0.0, 0], "lead": [-.004, 0.0, 0], "photo": [.003, .10, 0], "kneel_photo": [.003, .10, 0],
 	"pound": [-.003, 0.0, 0], "hoe": [-.004, 0.0, 0], "hammer": [-.005, .06, 0], "weave": [-.003, 0.0, 0], "spy": [-.003, 0.0, 0], "kick": [-.003, 0.0, 0]}
@@ -323,9 +323,13 @@ func _change(moving: bool) -> void:
 	var shown := hand
 	if hand == "" and act == "drum" and not moving:
 		shown = "drum"
+	elif hand == "" and act == "hitch" and not moving:
+		shown = "thumb"
 	if shown != _prop:
 		_prop = shown
-		_hand.mesh = Folk.prop(shown) if shown != "" else null
+		_hand.mesh = null if shown == "" else Folk.thumb(sp.skin) if shown == "thumb" else Folk.prop(shown)
+		if _palm.size() == 2:
+			_palm[1].visible = shown != "thumb"      # dafür die Faust
 		_ax = _ax2
 	_slip = SHAFT[shown][0] if SHAFT.has(shown) else 0.0
 	var m: Array = MOOD.get(act, [0.0, 0.0, 0])
@@ -467,6 +471,11 @@ func _grip() -> void:
 			_hand.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.75), Vector3(0, 0, -0.40))
 		"can":
 			_hand.transform = Transform3D(Basis.from_euler(Vector3(_lag.y * 0.5, 0, 0)), r + Vector3(0, -0.36, 0))
+		"thumb":
+			var f := b * (_arm[1].transform * _fore[1].transform)
+			var x := (f.basis * DOWN).normalized()
+			var z := x.cross(Vector3.UP).normalized()
+			_hand.transform = Transform3D(Basis(x, z.cross(x), z), f * Vector3(0, -Folk.FORE, 0))
 		"case":
 			_hand.transform = Transform3D(Basis.from_euler(Vector3(_lag.y * 0.5, 0, 0)), r)
 		"weave":
@@ -773,6 +782,18 @@ func _act_wave(q: PackedFloat32Array) -> void:
 		q[DROP] = 0.035 - s * 0.05
 		_sole(q, 0, 0.0, -0.45 * s)
 		_sole(q, 1, 0.0, -0.45 * s)
+
+
+## Anhalter: rechter Arm zur Piste, Daumen hoch, der Unterarm wippt
+func _act_hitch(q: PackedFloat32Array) -> void:
+	_stand(q)
+	var s := sin(_t * 2.6)
+	q[AR] = 0.30
+	q[ARZ] = 1.38 + s * 0.05
+	q[ER] = 0.35 + maxf(s, 0.0) * 0.16
+	q[S1] = 0.0
+	q[ROLL] -= 0.03
+	q[HX] += 0.03
 
 
 ## Mit links winken, während rechts das Werkzeug steht

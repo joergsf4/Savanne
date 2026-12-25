@@ -3,7 +3,7 @@ extends RefCounted
 ## Baut konkrete Aufträge aus Karte und Zufall. Jede Funktion liefert null, wenn kein Ort passt.
 
 const KINDS: Array[String] = ["delivery", "winch", "medicine", "passenger", "breakdown", "animal", "trailer", "patrol", "search", "project", "safari", "offroad"]
-const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt", "safari": "Fotosafari", "offroad": "Gelände", "school": "Fahrschule", "main": "Aufbau"}
+const LABELS := {"delivery": "Lieferung", "winch": "Bergung", "medicine": "Medizin", "passenger": "Fahrgast", "breakdown": "Panne", "animal": "Tierrettung", "trailer": "Anhänger", "patrol": "Wildhüter", "search": "Vermisst", "project": "Dorfprojekt", "safari": "Fotosafari", "offroad": "Gelände", "school": "Fahrschule", "main": "Aufbau", "way": "Am Wegesrand"}
 const NAMES: Array[String] = ["Amani", "Zuri", "Baraka", "Neema", "Juma", "Asha", "Kito", "Imani", "Tumaini", "Rehema", "Sefu", "Nia"]
 
 var w: WorldGen
@@ -965,6 +965,101 @@ func _patrol(a: Dictionary, v: int) -> Quest:
 			q.reward = _pay(_km(a.pos, st.pos) + _km(st.pos, b) * 2.0, 135)
 			q.thanks = "Hier kommt so schnell kein Jäger mehr durch."
 	return q
+
+
+# --- Am Wegesrand -----------------------------------------------------------------
+
+## Begegnung an der Piste, siehe Wayside. s = {pos, yaw, dir, side}, to = Ziel der Mitfahrer
+func wayside(k: String, s: Dictionary, to: Dictionary) -> Quest:
+	var q := Quest.new()
+	var n := _name()
+	var sd := rng.randi() % 900
+	var p: Vector3 = s.pos
+	var dir: Vector3 = s.dir
+	var side: Vector3 = s.side
+	q.kind = "way"
+	q.extra = "way"
+	q.place = int(w.nearest_place(p).id)
+	q.rep = rng.randi_range(2, 3)
+	q.reward = rng.randi_range(2, 5) * 5
+	if rng.randf() < 0.3:
+		q.run["diesel"] = float(rng.randi_range(3, 5))
+	var person := {"id": "who", "kind": "person", "pos": p, "yaw": float(s.yaw) + PI, "seed": sd, "label": n}
+	q.entities = [person]
+	match k:
+		"hitch", "jug":
+			var jug := k == "jug"
+			var c := {"name": n, "model": "jug" if jug else "", "mass": 85.0, "limit": 2.4, "q": 1.0, "people": true, "seed": sd}
+			if jug:
+				person["role"] = "woman"
+				c["role"] = "woman"
+				q.title = "%s mit dem Wasserkrug" % n
+				q.text = "%s trägt einen vollen Krug %s, und der Weg ist noch weit." % [n, WorldGen.to(to)]
+				q.thanks = "Kein Tropfen verschüttet, %s stellt den Krug in den Schatten." % n
+				var o := p + dir * 12.0
+				if Wayside.free_of(w, o, 1.2) and Wayside.free_of(w, p + dir * 6.0, 1.2):
+					q.run["stroll"] = w.ground(o.x, o.z)
+			else:
+				q.title = "%s möchte %s" % [n, WorldGen.to(to)]
+				q.text = "%s steht am Wegesrand und möchte %s mitfahren." % [n, WorldGen.to(to)]
+				q.thanks = "%s ist angekommen und erzählt allen von der Fahrt." % n
+			q.steps = [
+				{"t": "act", "ent": "who", "r": 13.0, "prompt": "%s mitnehmen, %s" % [n, WorldGen.to(to)], "text": "%s einsteigen lassen" % n, "do": [["remove", "who"], ["load", c]]},
+				_drop(to, "%s aussteigen lassen" % n, "%s %s mitnehmen" % [n, WorldGen.to(to)]),
+			]
+		"breakdown":
+			var g: Array = [["Reifen geplatzt", "Rad wechseln"], ["Kühler kocht", "Kühlwasser nachfüllen"], ["Tank leer", "Mit etwas Diesel aushelfen"]][rng.randi() % 3]
+			q.title = "%s bei %s" % [g[0], n]
+			q.text = "%s ist an der Piste liegen geblieben: %s." % [n, g[0]]
+			q.thanks = "Das Auto läuft wieder, %s strahlt." % n
+			var o := p - dir * 3.6 - side * 0.4
+			person["pos"] = w.ground(o.x, o.z)
+			q.entities.append({"id": "car", "kind": "car", "pos": p, "yaw": s.yaw, "label": "Pannenauto"})
+			q.steps = [{"t": "act", "ent": "car", "r": 13.0, "dur": 3.5, "prompt": g[1], "text": "%s helfen: %s" % [n, g[1]], "do": []}]
+		"ditch":
+			q.title = "%s ist von der Piste gerutscht" % n
+			q.text = "Das Auto von %s hängt neben der Piste fest. Mit der Winde ist es schnell wieder draußen." % n
+			q.thanks = "Alles heil geblieben, %s fährt ab jetzt langsamer." % n
+			var o := p - dir * 4.2 - side * 3.0
+			person["pos"] = w.ground(o.x, o.z)
+			q.entities.append({"id": "obj", "kind": "stuck", "pos": p, "yaw": float(s.yaw) - 0.6, "hold": 2500.0, "label": "Auto"})
+			q.steps = [
+				{"t": "pull", "ent": "obj", "dist": 3.5, "offer": "%s helfen" % n, "text": "Auto mit der Winde {winch} zurück zur Piste ziehen"},
+				{"t": "act", "ent": "who", "r": 16.0, "prompt": "Mit %s sprechen" % n, "text": "Nachsehen, ob es %s gut geht" % n, "do": []},
+			]
+		"goat":
+			var g := _goat_spot(p)
+			if g == Vector3.INF:
+				return null
+			person["role"] = "man"
+			q.title = "%s sucht eine Ziege" % n
+			q.text = "%s ist beim Hüten eine Ziege entlaufen. Weit kann sie nicht sein. Fahr leise heran, dann läuft sie von selbst zurück." % n
+			q.thanks = "Die Ziege trabt meckernd zurück zu %s." % n
+			q.entities.append({"id": "goat", "kind": "goat", "pos": g, "yaw": rng.randf() * TAU, "seed": sd, "label": "Ziege"})
+			q.steps = [
+				{"t": "search", "pos": _around(g, 90.0), "area": 90.0, "real": g, "of": "goat", "r": 40.0, "offer": "%s bei der Suche helfen" % n, "text": "Entlaufene Ziege im markierten Gebiet suchen"},
+				{"t": "calm", "ent": "goat", "r": 11.0, "near": 32.0, "fail": "Sie ist erschrocken und ein Stück weitergelaufen", "text": "Langsam (unter 10 km/h) an die Ziege heranfahren und anhalten"},
+			]
+	return q
+
+
+## Platz für die Ziege, von dem sie ohne Hindernis zurücklaufen kann; INF wenn keiner
+func _goat_spot(from: Vector3) -> Vector3:
+	for i in 40:
+		var s := w.random_spot(rng, from, 90.0, 190.0, 0.12)
+		if s.is_empty():
+			break
+		var g: Vector3 = s.pos
+		var ok := true
+		var n := ceili(WorldGen.flat_dist(from, g) / 1.5)
+		for j in range(1, n + 1):
+			var p := from.lerp(g, float(j) / n)
+			if not Wayside.free_of(w, p, 0.6) or w.water_depth(p.x, p.z) > 0.05 or w.slope_at(p.x, p.z) > 0.25:
+				ok = false
+				break
+		if ok:
+			return g
+	return Vector3.INF
 
 
 # --- Hauptgeschichte ------------------------------------------------------------
