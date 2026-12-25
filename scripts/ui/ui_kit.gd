@@ -119,6 +119,22 @@ static func focus_first(n: Node) -> bool:
 	return false
 
 
+## Knöpfe einer Spalte fest verketten: Hoch und runter bleibt in der Spalte, statt zum nächstgelegenen
+## Knopf der Nachbarspalte zu springen. above und below: was darüber und darunter kommt, sonst ist dort Schluss.
+static func chain(col: Node, above: Button = null, below: Button = null) -> void:
+	var l := col.get_children().filter(func(c: Node) -> bool: return c is Button)
+	for i in l.size():
+		var up: Button = l[i - 1] if i > 0 else above
+		var down: Button = l[i + 1] if i < l.size() - 1 else below
+		stay(l[i], up, down)
+
+
+## Nachbarn eines Knopfs nach oben und unten; ohne Angabe bleibt die Auswahl stehen
+static func stay(b: Button, up: Button = null, down: Button = null) -> void:
+	b.focus_neighbor_top = b.get_path_to(up if up != null else b)
+	b.focus_neighbor_bottom = b.get_path_to(down if down != null else b)
+
+
 static func dist(m: float) -> String:
 	return "%d m" % int(m) if m < 1000.0 else ("%.1f km" % (m / 1000.0)).replace(".", ",")
 

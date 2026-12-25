@@ -6,6 +6,8 @@ signal closed
 signal rest(hour: float)      ## bis zu dieser Stunde warten
 
 var place: Dictionary
+var cols: HBoxContainer       ## links die Aufträge, rechts alles Weitere
+var go: Button                ## Weiterfahren
 var _v: VBoxContainer
 
 
@@ -20,7 +22,7 @@ func _fill() -> void:
 		_v.remove_child(c)
 		c.queue_free()
 	var t := Game.truck
-	var go := UiKit.button("Weiterfahren", func() -> void: closed.emit())
+	go = UiKit.button("Weiterfahren", func() -> void: closed.emit())
 	var title := UiKit.label("%s" % place.name, 32, UiKit.ACCENT)
 	if Game.touch:
 		# Oben ist der Knopf ohne Wischen erreichbar
@@ -32,7 +34,7 @@ func _fill() -> void:
 	else:
 		_v.add_child(title)
 	_v.add_child(UiKit.label("%d Münzen   Ansehen %d   %d Sterne" % [Game.money, Game.rep, Stars.total()], 18))
-	var cols := HBoxContainer.new()
+	cols = HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 28)
 	_v.add_child(cols)
 	var left := _column(cols, 540.0)
@@ -94,6 +96,11 @@ func _fill() -> void:
 		_wide(right, "Üben: 4L, Sperren und Winde", _school)
 	if not Game.touch:
 		_v.add_child(go)
+	# Weiterfahren steht unter beiden Spalten, beim Tippen darüber
+	for c: Node in [left, right]:
+		UiKit.chain(c, go if Game.touch else null, null if Game.touch else go)
+	var ends := (left if left.get_children().any(func(c: Node) -> bool: return c is Button) else right).get_children().filter(func(c: Node) -> bool: return c is Button)
+	UiKit.stay(go, null if Game.touch else ends[-1], ends[0] if Game.touch else null)
 	if place.kind == "fuel" and Game.quests.task_at(place) == "" and not fb.disabled:
 		fb.grab_focus()
 	elif not UiKit.focus_first(left):

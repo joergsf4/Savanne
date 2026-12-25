@@ -120,6 +120,7 @@ func _fill(focus: String) -> void:
 		_list.add_child(b)
 		if k == focus:
 			b.grab_focus.call_deferred()
+		b.set_meta("car", k)
 	var z := UiKit.button("Zurück", func() -> void: back.emit())
 	_list.add_child(z)
 	show_car(focus)
@@ -166,6 +167,10 @@ func show_car(k: String) -> void:
 		no = "Kostet %d Münzen, du hast %d" % [s.cost, Game.money]
 	_go.disabled = no != ""
 	_go.text = no if no != "" else ("Mit diesem Fahrzeug weiterfahren" if Game.cars.has(k) else "Kaufen für %d Münzen" % s.cost)
+	UiKit.stay(_go)
+	for b in _list.get_children():
+		if b.get_meta("car", "") == k:
+			_go.focus_neighbor_left = _go.get_path_to(b)
 	if k == _kind:
 		return
 	_kind = k

@@ -110,9 +110,13 @@ func _from_quest(q: Quest, st: String) -> Dictionary:
 
 
 func _row(list: VBoxContainer, e: Dictionary) -> void:
-	var b := UiKit.button("", func() -> void:
+	var b := UiKit.button("", func() -> void: pass)
+	b.pressed.connect(func() -> void:
 		_show(e)
 		if take != null:
+			# Sonst springt das Steuerkreuz zu einem anderen Eintrag links
+			UiKit.stay(take)
+			take.focus_neighbor_left = take.get_path_to(b)
 			take.grab_focus())
 	b.custom_minimum_size = Vector2(LEFT - 14.0, 54.0 * Game.text_scale)
 	b.focus_entered.connect(_show.bind(e))

@@ -28,6 +28,96 @@ func axis(a: JoyAxis, v: float) -> void:
 	await wait(2)
 
 
+func buttons(n: Node) -> Array[Button]:
+	var out: Array[Button] = []
+	for c in n.get_children():
+		if c is Button:
+			out.append(c)
+		else:
+			out.append_array(buttons(c))
+	return out
+
+
+## Hoch und runter bleibt in der Spalte, links und rechts wechselt sie
+func _columns() -> void:
+	Game.money = 5000
+	Game.rep = 100
+	Game.quests.salts["intro"] = 3
+	Game.truck.fuel = 20.0
+	Game.truck.condition = 60.0
+	for kind: String in ["garage", "village", "fuel", "ranger"]:
+		main.open_place(main.world.place_of_kind(kind))
+		await wait(4)
+		var m := main._overlay as PlaceMenu
+		var cols := m.cols.get_children()
+		var go := m.go
+		var l := buttons(cols[0])
+		var r := buttons(cols[1])
+		for col: Array[Button] in [l, r]:
+			var bad := PackedStringArray()
+			if col.is_empty():
+				continue
+			col[0].grab_focus()
+			for i in range(1, col.size()):
+				await btn(JOY_BUTTON_DPAD_DOWN)
+				if not col[i].has_focus():
+					bad.append("runter zu %d" % i)
+					col[i].grab_focus()
+			await btn(JOY_BUTTON_DPAD_DOWN)
+			if not go.has_focus():
+				bad.append("runter zu Weiterfahren")
+			col[-1].grab_focus()
+			for i in range(col.size() - 2, -1, -1):
+				await btn(JOY_BUTTON_DPAD_UP)
+				if not col[i].has_focus():
+					bad.append("hoch zu %d" % i)
+					col[i].grab_focus()
+			await btn(JOY_BUTTON_DPAD_UP)
+			if not col[0].has_focus():
+				bad.append("oben bleibt nicht stehen")
+			runner.check(bad.is_empty(), "%s, Spalte %s mit %d Knöpfen: %s" % [kind, "links" if col == l else "rechts", col.size(), "in Ordnung" if bad.is_empty() else ", ".join(bad)])
+		r[0].grab_focus()
+		await btn(JOY_BUTTON_DPAD_LEFT)
+		var over := l.any(func(b: Button) -> bool: return b.has_focus())
+		await btn(JOY_BUTTON_DPAD_RIGHT)
+		runner.check(l.is_empty() or over and r.any(func(b: Button) -> bool: return b.has_focus()), "%s: links und rechts wechselt die Spalte" % kind)
+		await btn(JOY_BUTTON_B)
+	# Tagebuch: der Knopf rechts bleibt beim gewählten Auftrag
+	await btn(JOY_BUTTON_RIGHT_STICK)
+	var j := main._overlay as JournalView
+	var row: Button
+	for x in j.rows:
+		if (x.get_meta("entry") as Dictionary).state == "open":
+			row = x
+	row.grab_focus()
+	await btn(JOY_BUTTON_A)
+	for b: JoyButton in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+		await btn(b)
+		runner.check(j.take != null and j.take.has_focus(), "Tagebuch: rechts bleibt der Knopf gewählt")
+		if j.take != null:
+			j.take.grab_focus()
+	await btn(JOY_BUTTON_DPAD_LEFT)
+	runner.check(row.has_focus(), "Tagebuch: links geht zurück zum selben Eintrag")
+	await btn(JOY_BUTTON_B)
+	# Fahrzeuge
+	main.open_place(main.world.place_of_kind("garage"))
+	await wait(4)
+	(main._overlay as PlaceMenu)._cars()
+	await wait(4)
+	var page := main._overlay.find_children("*", "CarPage", true, false)
+	var cp: CarPage = page[0] if not page.is_empty() else null
+	var car: Button = cp._list.get_child(1)
+	car.grab_focus()
+	await btn(JOY_BUTTON_A)
+	for b: JoyButton in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+		await btn(b)
+		runner.check(cp._go.has_focus(), "Fahrzeuge: rechts bleibt der Knopf gewählt")
+		cp._go.grab_focus()
+	await btn(JOY_BUTTON_DPAD_LEFT)
+	runner.check(car.has_focus(), "Fahrzeuge: links geht zurück zum selben Wagen")
+	await btn(JOY_BUTTON_B)
+
+
 func run() -> void:
 	Game.auto_test = false
 	main = Main.new()
@@ -82,6 +172,9 @@ func run() -> void:
 	await btn(JOY_BUTTON_A)
 	runner.check(Game.quests.active != null and main._overlay == null, "Annehmen ohne laufenden Auftrag")
 	Game.journal.clear()
+	while Game.quests.active != null:
+		Game.quests.abandon()
+	await _columns()
 	await btn(JOY_BUTTON_BACK)
 	await btn(JOY_BUTTON_RIGHT_STICK)
 	runner.check(main._overlay is JournalView and not main.map.visible, "R3 wechselt von der Karte ins Tagebuch")
