@@ -29,7 +29,7 @@ func _ready() -> void:
 	it = self
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for q: Array in [["engine", _engine], ["engine_bike", _single], ["load", _load_layer], ["gravel", _gravel], ["soft", _noise.bind(1.4, 0.07, 1.3)], ["wet", _wet], ["wind", _noise.bind(2.5, 0.03, 2.2)],
-			["skid", _noise.bind(1.0, 0.45, 0.35)], ["night", _crickets], ["cicada", _cicadas], ["winch", _whir], ["horn", _horn]]:
+			["skid", _noise.bind(1.0, 0.45, 0.35)], ["night", _crickets], ["cicada", _cicadas], ["winch", _whir], ["horn", _horn], ["hiss", _noise.bind(1.2, 0.75, 0.32)]]:
 		_loop(q[0], q[1])
 	# Klänge im Raum, als Schleife an einem Objekt
 	_todo["raider"] = func() -> AudioStreamWAV: return _wav(_raider(), true)
@@ -58,6 +58,9 @@ func _ready() -> void:
 		"cuffs": [[0.00, 0.02, 3100.0, 3000.0, 0.4, 170.0, 1], [0.035, 0.02, 3300.0, 3200.0, 0.4, 170.0, 1], [0.07, 0.02, 3500.0, 3400.0, 0.4, 170.0, 1], [0.105, 0.07, 2600.0, 2550.0, 0.35, 60.0, 0],
 			[0.34, 0.02, 3100.0, 3000.0, 0.4, 170.0, 1], [0.375, 0.02, 3300.0, 3200.0, 0.4, 170.0, 1], [0.41, 0.07, 2700.0, 2650.0, 0.35, 60.0, 0]],
 		"splinter": [[0.0, 0.10, 900.0, 500.0, 0.9, 32.0, 1], [0.03, 0.05, 2200.0, 1700.0, 0.6, 70.0, 1], [0.07, 0.06, 1300.0, 1000.0, 0.6, 60.0, 1], [0.12, 0.04, 2900.0, 2400.0, 0.45, 80.0, 1], [0.17, 0.07, 1000.0, 700.0, 0.4, 50.0, 1], [0.0, 0.12, 170.0, 110.0, 0.4, 28.0, 0]],
+		"crunch": [[0.0, 0.30, 120.0, 62.0, 0.70, 12.0, 0], [0.0, 0.22, 780.0, 360.0, 0.80, 16.0, 1], [0.05, 0.20, 1650.0, 900.0, 0.50, 20.0, 1], [0.12, 0.16, 520.0, 300.0, 0.45, 22.0, 1], [0.02, 0.30, 640.0, 610.0, 0.16, 14.0, 0]],
+		"glass": [[0.0, 0.05, 4200.0, 3000.0, 0.7, 60.0, 1], [0.02, 0.22, 3150.0, 3120.0, 0.20, 22.0, 0], [0.05, 0.20, 4350.0, 4300.0, 0.16, 26.0, 0], [0.10, 0.16, 3700.0, 3660.0, 0.14, 30.0, 0], [0.16, 0.14, 5100.0, 5050.0, 0.12, 34.0, 0], [0.24, 0.10, 4600.0, 4560.0, 0.08, 40.0, 0]],
+		"puff": [[0.0, 0.9, 3400.0, 1500.0, 0.55, 4.0, 1], [0.0, 0.08, 300.0, 160.0, 0.5, 40.0, 0]],
 		"splash": [[0.0, 0.60, 900.0, 420.0, 0.75, 7.0, 1], [0.03, 0.45, 2600.0, 1600.0, 0.40, 9.0, 1], [0.10, 0.14, 380.0, 620.0, 0.12, 20.0, 0]],
 		"drum": [[0.0, 0.32, 128.0, 78.0, 0.75, 11.0, 0], [0.0, 0.05, 700.0, 420.0, 0.45, 60.0, 1]],
 		"drum_hi": [[0.0, 0.16, 265.0, 215.0, 0.50, 24.0, 0], [0.0, 0.04, 1300.0, 900.0, 0.45, 80.0, 1]],
@@ -160,6 +163,16 @@ func bind(t: Truck) -> void:
 		if _rattle_t <= 0.0:
 			_rattle_t = 0.25
 			play("thud", lerpf(-16.0, -3.0, s) + float(trim.call())))
+	t.crashed.connect(func(loss: float) -> void:
+		if loss > 3.0:
+			play("crunch", lerpf(-18.0, -4.0, clampf(loss / 30.0, 0.0, 1.0)) + float(trim.call())))
+	t.smashed.connect(func(_p: Vector3) -> void: play("glass", -12.0 + float(trim.call())))
+	t.shed.connect(func(_n: String) -> void: play("clank", -10.0 + float(trim.call())))
+	t.damage.broke.connect(func(what: String, _text: String) -> void:
+		if what == "lamp":
+			play("glass", -15.0 + float(trim.call()))
+		elif what == "tyre":
+			play("puff", -9.0 + float(trim.call())))
 	t.bottomed.connect(func(s: float) -> void: play("bottom", lerpf(-22.0, -8.0, s) + float(trim.call())))
 
 
@@ -213,6 +226,7 @@ func _process(dt: float) -> void:
 	_ground(v, dt)
 	_mix("wind", 0.05 + clampf((v - 30.0) / 230.0, 0.0, 0.28), 0.8 + v / 200.0)
 	_mix("skid", clampf((truck.avg_slip - 1.0) / 14.0, 0.0, 0.28), 0.7)
+	_mix("hiss", clampf((float(truck.damage.part.cooler) - Damage.NOTICE) * 0.16 + truck.heat * 0.10, 0.0, 0.14))
 	_mix("horn", 0.30 if truck.horn else 0.0, float(truck.spec.horn))
 	var w := truck.winch
 	_mix("winch", 0.16 if w.attached and absf(w.in_reel) > 0.1 else 0.0, 1.0 - 0.35 * w.tension / w.max_force())
@@ -245,6 +259,8 @@ func _ground(v: float, dt: float) -> void:
 func _body(v: float, dt: float) -> void:
 	_tick_t -= dt
 	var load_ := truck.trailer != null or truck.extra_mass > 100.0
+	if truck.damage.loose.values().has(1):
+		load_ = true
 	if _tick_t <= 0.0 and truck.jolt > 0.9 and v > 6.0:
 		_tick_t = randf_range(0.05, 0.5) * (0.6 if load_ else 1.0) / clampf(truck.jolt * 0.5, 0.5, 2.0)
 		play("rattle%d" % (randi() % 3), clampf(-36.0 + truck.jolt * 2.6, -36.0, -22.0) + linear_to_db(maxf(level, 0.001)))

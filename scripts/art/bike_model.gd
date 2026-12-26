@@ -14,6 +14,7 @@ const PEG := Vector3(0.21, 0.02, 0.04)
 var _lower := Node3D.new()                      ## Tauchrohre federn mit dem Rad
 var _swingarm := Node3D.new()
 var _shock := Node3D.new()
+var _grips: Dictionary = {}                     ## Handschützer und Spiegel je Seite
 
 
 func _build() -> void:
@@ -28,6 +29,20 @@ func _build() -> void:
 	_bags()
 	_fork()
 	_arm()
+
+
+func own_parts(loose: Dictionary) -> void:
+	for n: String in _grips:
+		var k := int(loose.get(n, 0))
+		(_grips[n] as Node3D).visible = k < 2
+		(_grips[n] as Node3D).rotation = Vector3(0.9, 0, 0.25 if n == "mirror_l" else -0.25) if k == 1 else Vector3.ZERO
+
+
+func scrap(n: String) -> Node3D:
+	var x := (_grips[n] as Node3D).duplicate() as Node3D
+	x.visible = true
+	x.position = Vector3.ZERO
+	return x
 
 
 ## Lenkung um die geneigte Achse durch die Radnabe
@@ -92,6 +107,7 @@ func _engine() -> void:
 	var m := _k("metal")
 	var c := _k("chrome")
 	var alu := STEEL.darkened(0.10)
+	_solid()
 	m.bevel(Vector3(0, 0.08, 0.00), Vector3(0.23, 0.22, 0.34), 0.040, alu.darkened(0.1))
 	m.cyl(Vector3(-0.145, 0.09, 0.02), Vector3(0.145, 0.09, 0.02), 0.115, 0.115, alu, 20)
 	for sx: float in [-1.0, 1.0]:
@@ -109,6 +125,7 @@ func _engine() -> void:
 		m.box(o + b * Vector3(0, 0.022 + i * 0.0205, 0), Vector3(w, 0.0085, w * 1.02), alu if i < 8 else alu.lightened(0.1), Vector3(-0.22, 0, 0))
 	m.bevel(o + b * Vector3(0, 0.285, 0), Vector3(0.135, 0.055, 0.160), 0.018, alu.lightened(0.08))
 	t.tube([o + b * Vector3(0.09, 0.22, -0.02), o + b * Vector3(0.14, 0.26, 0.02), Vector3(0.05, 0.52, 0.06)] as Array[Vector3], 0.006, BLACK, 5)
+	_solid_end(Vector3(0, 0.15, 0), 0.10)
 	# Vergaser und Luftfilterkasten
 	m.cyl(Vector3(0.0, 0.34, 0.03), Vector3(0.0, 0.33, 0.14), 0.034, 0.034, alu, 10)
 	t.bevel(Vector3(0, 0.36, 0.23), Vector3(0.17, 0.22, 0.17), 0.03, BLACK.lightened(0.03))
@@ -236,11 +253,25 @@ func _fork() -> void:
 		t.cyl(g + Vector3(sx * 0.045, 0, 0.012), g + Vector3(sx * 0.052, 0, 0.013), 0.022, 0.020, BLACK, 10)
 		t.box(g - Vector3(sx * 0.10, 0, 0.018), Vector3(0.035, 0.036, 0.040), BLACK)
 		m.tube([g + Vector3(-sx * 0.10, 0.0, -0.035), g + Vector3(-sx * 0.05, -0.004, -0.065), g + Vector3(sx * 0.045, -0.008, -0.055)] as Array[Vector3], 0.005, CHROME, 6)
-		p.hexa([g + Vector3(-sx * 0.09, -0.045, -0.085), g + Vector3(sx * 0.06, -0.050, -0.065), g + Vector3(sx * 0.06, -0.050, -0.058), g + Vector3(-sx * 0.09, -0.045, -0.078),
+		var gp := _kit()
+		var gt := _kit()
+		var gm := _kit()
+		gp.hexa([g + Vector3(-sx * 0.09, -0.045, -0.085), g + Vector3(sx * 0.06, -0.050, -0.065), g + Vector3(sx * 0.06, -0.050, -0.058), g + Vector3(-sx * 0.09, -0.045, -0.078),
 			g + Vector3(-sx * 0.07, 0.050, -0.090), g + Vector3(sx * 0.055, 0.040, -0.070), g + Vector3(sx * 0.055, 0.040, -0.063), g + Vector3(-sx * 0.07, 0.050, -0.083)] as Array[Vector3], CREAM)
-		t.tube([g - Vector3(sx * 0.10, -0.01, 0.018), g + Vector3(-sx * 0.05, 0.15, -0.02), g + Vector3(0, 0.18, -0.02)] as Array[Vector3], 0.005, BLACK, 5)
-		t.cyl(g + Vector3(sx * 0.012, 0.20, -0.028), g + Vector3(sx * 0.012, 0.20, -0.010), 0.052, 0.054, BLACK, 16)
-		m.cyl(g + Vector3(sx * 0.012, 0.20, -0.010), g + Vector3(sx * 0.012, 0.20, -0.007), 0.047, 0.047, Color(0.75, 0.85, 0.92), 16)
+		gt.tube([g - Vector3(sx * 0.10, -0.01, 0.018), g + Vector3(-sx * 0.05, 0.15, -0.02), g + Vector3(0, 0.18, -0.02)] as Array[Vector3], 0.005, BLACK, 5)
+		gt.cyl(g + Vector3(sx * 0.012, 0.20, -0.028), g + Vector3(sx * 0.012, 0.20, -0.010), 0.052, 0.054, BLACK, 16)
+		gm.cyl(g + Vector3(sx * 0.012, 0.20, -0.010), g + Vector3(sx * 0.012, 0.20, -0.007), 0.047, 0.047, Color(0.75, 0.85, 0.92), 16)
+		# Handschützer und Spiegel sind das Erste, was ein Sturz kostet
+		var grip := Node3D.new()
+		grip.position = g
+		for q: Array in [[gp, "paint"], [gt, "trim"], [gm, "chrome"]]:
+			var mi := _mesh(q[0], mat(q[1]))
+			mi.position = -g
+			grip.add_child(mi)
+		steering.add_child(grip)
+		var side := "mirror_l" if sx < 0.0 else "mirror_r"
+		_grips[side] = grip
+		_tags[side] = {"r": {}, "at": HUB_F + g + Vector3(0, 0.1, 0), "size": Vector3(0.2, 0.3, 0.15), "hinge": Vector3.ZERO, "turn": Vector3.ZERO}
 		t.cyl(AXIS * 0.72 + Vector3(sx * 0.09, 0, -0.03), AXIS * 0.72 + Vector3(sx * 0.17, 0, -0.04), 0.007, 0.007, BLACK, 5)
 		am.cyl(AXIS * 0.72 + Vector3(sx * 0.18, 0, -0.065), AXIS * 0.72 + Vector3(sx * 0.18, 0, -0.015), 0.022, 0.026, AMBER, 12)
 	for s: float in [0.60, 0.80]:

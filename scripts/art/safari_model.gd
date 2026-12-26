@@ -152,6 +152,7 @@ func _back() -> void:
 		_tail_lamp(Vector3(sx * 0.745, 0.66, 2.402))
 		_lens("tail").box(Vector3(sx * 0.72, 0.185, 2.497), Vector3(0.10, 0.035, 0.006), Color(0.75, 0.06, 0.04))
 	# Ersatzrad mit Hülle, Emblem Elefant
+	_solid()
 	var o := Vector3(0.14, 0.82, 0)
 	t.box(o + Vector3(0, 0, 2.40), Vector3(0.34, 0.10, 0.06), BLACK)
 	for q: Array in [[2.420, 2.460, 0.350, 0.392], [2.460, 2.600, 0.392, 0.392], [2.600, 2.645, 0.392, 0.340]]:
@@ -165,6 +166,7 @@ func _back() -> void:
 	for x: float in [-0.055, -0.015, 0.06, 0.10]:
 		p.box(o + Vector3(x, -0.075, 2.663), Vector3(0.030, 0.085, 0.006), e)
 	p.box(o + Vector3(-0.150, -0.025, 2.663), Vector3(0.020, 0.115, 0.006), e, Vector3(0, 0, -0.12))
+	_solid_end(Vector3(0.14, 0.82, 2.37), 0.25)
 	t.bevel(Vector3(0, 0.185, 2.430), Vector3(1.66, 0.16, 0.13), 0.022, TRIM)
 	m.box(Vector3(0, 0.268, 2.430), Vector3(1.10, 0.006, 0.09), STEEL.darkened(0.25))
 	m.box(Vector3(0, 0.10, 2.51), Vector3(0.07, 0.07, 0.16), STEEL.darkened(0.3))

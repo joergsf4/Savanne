@@ -106,6 +106,9 @@ func _fill(focus: String) -> void:
 		var state := "%d Münzen, ab Ansehen %d" % [s.cost, s.rep]
 		if k == Game.truck.kind:
 			state = "Damit bist du unterwegs"
+			var hurt := Game.truck.damage.list()
+			if not hurt.is_empty():
+				state += "\nBeschädigt: %s" % ", ".join(hurt)
 		elif own:
 			var c: Dictionary = Game.cars[k]
 			var tank := float(s.tank) + (float(s.tank_up) if Game.has_upgrade("tank") else 0.0)

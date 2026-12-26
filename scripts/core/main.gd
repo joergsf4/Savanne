@@ -4,6 +4,8 @@ extends Node3D
 
 signal world_ready
 
+const FIX := 4.0               ## Sekunden zum Flicken am Wegesrand
+var _news: Array = []          ## was gerade kaputtging
 var world: WorldGen
 var root: Node3D
 var truck: Truck
@@ -236,6 +238,11 @@ func _process(dt: float) -> void:
 			Game.save_game()
 	_near_place()
 	_push()
+	_fix(dt)
+	_news = _news.filter(func(t: String) -> bool: return t != "")
+	if not _news.is_empty():
+		Game.toast(", ".join(_news))
+		_news.clear()
 	if Game.quests.radio == null and truck.flipped_t > 1.5 and Input.is_action_just_pressed("interact"):
 		truck.set_upright()
 
@@ -361,6 +368,8 @@ func _build() -> void:
 	map.visible = false
 	_ui.add_child(map)
 	audio.bind(truck)
+	truck.damage.broke.connect(func(_what: String, text: String) -> void: _news.append(text))
+	truck.shed.connect(func(n: String) -> void: _news.append({"bumper": "Stoßstange abgefallen", "hood": "Haube abgefallen"}.get(n, "Spiegel abgefallen")))
 	if _save.is_empty():
 		var g := world.places[0]
 		var st := _start_pose(g)
@@ -371,6 +380,7 @@ func _build() -> void:
 		truck.reset_to(free_place(_save.pos - Vector3(0, 0.3, 0), _save.yaw), _save.yaw)
 		truck.fuel = _save.fuel
 		truck.condition = _save.condition
+		truck.damage.from_dict(_save.get("damage"), truck.condition)
 		truck.odometer = _save.odo
 		truck.dt_train.mode = _save.mode as Drivetrain.Mode
 		qm.restore(_save.quest)
@@ -429,6 +439,19 @@ func _push() -> void:
 	if Game.touch and on:
 		hud.push_prompt = "Halten zum Schieben"
 	truck.pushing = (-1.0 if truck.in_brake > 0.1 else 1.0) if on and Input.is_action_pressed("interact") else 0.0
+
+
+## Notdürftig flicken: anhalten und Taste halten. Alles andere geht vor.
+func _fix(dt: float) -> void:
+	var on := truck.damage.patchable() and truck.speed_kmh() < 2.5 and truck.flipped_t < 0.5 and not truck.held \
+			and hud.push_prompt == "" and hud.place_prompt == "" and Game.quests.prompt == "" and Game.quests.radio == null
+	hud.fix = clampf(hud.fix + (dt if Input.is_action_pressed("interact") else -dt) / FIX, 0.0, 1.0) if on else 0.0
+	hud.fix_prompt = "" if not on else "Halten: notdürftig flicken" if Game.touch else "%s notdürftig flicken (halten)" % Game.glyph("interact")
+	if hud.fix >= 1.0:
+		hud.fix = 0.0
+		truck.patch()
+		Game.sfx("clank")
+		Game.toast("Geflickt. Den Rest macht die Werkstatt.")
 
 
 func _near_place() -> void:
@@ -551,6 +574,7 @@ func tow() -> void:
 	truck.reset_to(t.origin, t.basis.get_euler().y)
 	truck.fuel = maxf(truck.fuel, 12.0)
 	truck.condition = maxf(truck.condition, 35.0)
+	truck.patch()
 	Game.terrain.update_colliders(truck.global_position)
 	cam.snap()
 	Game.toast("Abgeschleppt nach %s" % p.name)

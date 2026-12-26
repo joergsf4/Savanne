@@ -92,13 +92,15 @@ func _face() -> void:
 		_lens("amber").bevel(Vector3(sx * 0.755, 0.50, Z0 - 0.022), Vector3(0.10, 0.055, 0.03), 0.008, AMBER)
 		# Augenbrauen über den Lampen: der Bus hat ein Gesicht
 		p.box(Vector3(sx * 0.58, 0.775, Z0 + 0.018), Vector3(0.30, 0.030, 0.016), paint_d, Vector3(0.14, 0, -sx * 0.10))
-		_round_lamp(Vector3(sx * 0.44, 0.165, Z0 - 0.145), 0.060)
 	_text(p, "HAKUNA SHIDA", Vector3(0, 0.840, Z0 + 0.020), 0.0165, paint_d, true)
+	_begin()
 	c.bevel(Vector3(0, 0.135, Z0 - 0.055), Vector3(1.72, 0.13, 0.12), 0.035, CHROME)
 	for sx: float in [-1.0, 1.0]:
 		c.hexa([Vector3(sx * 0.84, 0.08, Z0 - 0.105), Vector3(sx * 0.90, 0.08, Z0 + 0.01), Vector3(sx * 0.90, 0.08, Z0 + 0.20), Vector3(sx * 0.84, 0.08, Z0 + 0.20),
 			Vector3(sx * 0.84, 0.19, Z0 - 0.105), Vector3(sx * 0.90, 0.19, Z0 + 0.01), Vector3(sx * 0.90, 0.19, Z0 + 0.20), Vector3(sx * 0.84, 0.19, Z0 + 0.20)] as Array[Vector3], CHROME)
+		_round_lamp(Vector3(sx * 0.44, 0.165, Z0 - 0.145), 0.060)
 	_plate(Vector3(0, 0.140, Z0 - 0.124), true)
+	_end("bumper", Vector3(0, 0.14, Z0 - 0.02), Vector3(1.80, 0.16, 0.30), Vector3(-0.82, 0.14, Z0 + 0.02), Vector3(0, 0.05, -0.10))
 	_wipers(0.965, Z0 + 0.052, 0.42, [-0.62, 0.05])
 	for sx: float in [-1.0, 1.0]:
 		_mirror(Vector3(sx * 0.81, 1.00, Z0 + 0.12), Vector3(sx * 1.00, 1.16, Z0 + 0.02), Vector2(0.13, 0.27))
@@ -117,7 +119,7 @@ func _upper() -> void:
 			Vector3(sx * 0.68, 1.605, -1.90), Vector3(sx * 0.745, 1.605, -1.90), Vector3(sx * 0.745, 1.605, 2.16), Vector3(sx * 0.68, 1.605, 2.16)] as Array[Vector3], YELLOW)
 		_k("chrome").box(Vector3(sx * 0.775, 1.612, 0.13), Vector3(0.022, 0.016, 4.05), CHROME)
 		t.box(Vector3(sx * 0.805, 0.930, 0.05), Vector3(0.05, 0.020, 4.20), BLACK)
-		_pane(Vector3(sx * 0.812, 0.92, Z0 + 0.14), Vector3(sx * 0.812, 0.92, Z1 - 0.12), Vector3(sx * 0.732, 1.56, Z1 - 0.18), Vector3(sx * 0.732, 1.56, -1.86))
+		_side_panes(Vector3(sx * 0.812, 0.92, Z0 + 0.14), Vector3(sx * 0.812, 0.92, Z1 - 0.12), Vector3(sx * 0.732, 1.56, Z1 - 0.18), Vector3(sx * 0.732, 1.56, -1.86), [-0.82, 0.42, 1.36])
 		# Schiebefenster und geraffte Vorhänge
 		for q: Array in [[-0.80, 0.40, RED], [0.44, 1.34, YELLOW], [1.40, 2.10, GREEN]]:
 			var z0: float = q[0]
@@ -221,6 +223,7 @@ func _luggage() -> void:
 	for i in 5:
 		t.box(Vector3(0, y - 0.015, -1.42 + i * 0.22), Vector3(1.22, 0.016, 0.040), BLACK)
 	# Zwei Koffer
+	_solid()
 	for q: Array in [[Vector3(-0.30, y + 0.085, -1.22), Vector3(0.52, 0.17, 0.36), Color(0.52, 0.30, 0.16)], [Vector3(-0.27, y + 0.235, -1.20), Vector3(0.44, 0.13, 0.32), BLUE]]:
 		var at: Vector3 = q[0]
 		var sz: Vector3 = q[1]
@@ -236,7 +239,8 @@ func _luggage() -> void:
 		var a := TAU * i / 7.0
 		var r := 0.105 if i < 7 else 0.0
 		c.blob(Vector3(0.33 + cos(a) * r, y + 0.205 + (0.05 if i == 7 else 0.0), -1.20 + sin(a) * r), Vector3(0.056, 0.048, 0.066), [ORANGE, YELLOW, Color(0.70, 0.62, 0.20)][i % 3], 8, 5, 0.03, i)
-	# Gerollte Matratze mit Schnur
+	_solid_end(Vector3(0, y, -1.20), 0.20)
+	# Gerollte Matratze mit Schnur, die darf nachgeben
 	c.cyl(Vector3(-0.54, y + 0.15, -0.68), Vector3(0.54, y + 0.15, -0.68), 0.145, 0.145, Color(0.86, 0.78, 0.70), 14, CREAM)
 	for i in 5:
 		c.cyl(Vector3(-0.44 + i * 0.20, y + 0.15, -0.68), Vector3(-0.38 + i * 0.20, y + 0.15, -0.68), 0.147, 0.147, RED if i % 2 == 0 else BLUE, 14)

@@ -38,6 +38,9 @@ const TRIAL := {
 
 signal bumped(strength: float)
 signal bottomed(strength: float)     ## Feder schlägt durch
+signal crashed(loss: float)          ## ein ganzer Aufprall ist vorbei: Verlust am Zustand
+signal shed(part: String)            ## ein Anbauteil ist abgefallen
+signal smashed(at: Vector3)          ## Glas bricht
 
 var kind := "gelaende"
 var spec: Dictionary = Garage.spec("gelaende")
@@ -81,7 +84,16 @@ var held := false                ## Leute steigen gerade ein oder aus: der Wagen
 var vacant: Dictionary = {}      ## Plätze, deren Fahrgast gerade draußen ist
 
 var fuel := 60.0
-var condition := 100.0
+var damage := Damage.new()       ## was wo kaputt ist
+var condition := 100.0:          ## Gesamtzustand; ganz heil heißt auch: keine Beule mehr
+	set(v):
+		condition = v
+		if v >= 100.0:
+			damage.clear()
+var heat := 0.0                  ## Motor überhitzt, weil der Kühler leckt (0 bis 1)
+var _shown := 0                  ## Stand der Schäden, den das Modell zeigt
+var _blow: Dictionary = {}       ## laufender Aufprall
+var _blows: Array[Dictionary] = []
 var extra_mass := 0.0
 var steer := 0.0
 var lights := false
@@ -155,6 +167,10 @@ func _apply_spec(k: String) -> void:
 	droop = spec.droop
 	bump = spec.bump
 	bike = spec.bike
+	damage.setup(bike)
+	_blow = {}
+	_blows.clear()
+	heat = 0.0
 	l_per_km = spec.use
 	_use_l = 0.0
 	_use_m = 0.0
@@ -220,6 +236,7 @@ func _dress() -> void:
 	model = Garage.model(kind)
 	_part(model)
 	glass = model.glass
+	_shown = -1
 	model.steering.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	fit_rack()
 	driver = model.rider() if bike else Models.bust(4)
@@ -269,6 +286,7 @@ func become(k: String) -> void:
 	pushing = 0.0
 	held = false
 	vacant.clear()
+	damage.clear()
 	_apply_spec(k)
 	if is_node_ready():
 		_dress()
@@ -530,8 +548,10 @@ func _drive_logic(dt: float) -> void:
 	var against := -v if dt_train.gear > 0 else v
 	var assist := clampf((against - 0.03) * 1.5, 0.0, 1.0) if gas > 0.03 and dt_train.gear != 0 and against < 2.0 else 0.0
 	dt_train.running = fuel > 0.0
-	var health := clampf(condition / 40.0, 0.45, 1.0)
-	dt_train.throttle = gas * health
+	var leak := float(damage.part.cooler)
+	var boil := leak > 0.25 and gas > 0.75 and dt_train.running
+	heat = move_toward(heat, 1.0 if boil else 0.0, dt * (0.05 * leak if boil else 0.10))
+	dt_train.throttle = gas * damage.power(heat)
 	if bike:
 		# Feine Gashand: ein durchdrehendes Hinterrad verliert den Halt zur Seite
 		var spin := maxf(absf(wheels[2].omega), absf(wheels[3].omega)) * wheels[2].r - absf(v)
@@ -549,7 +569,9 @@ func _drive_logic(dt: float) -> void:
 		var side := atan2(linear_velocity.dot(global_basis.x), v)
 		if in_steer * side > 0.0:
 			lim = minf(maxf(lim, absf(side) + 0.05), top)
-	steer = move_toward(steer, clampf(in_steer, -1, 1) * lim, dt * (1.3 if not bike else maxf(lim * 2.2, 0.03)))
+	# Eine verzogene Lenkung läuft zur Seite, gegenlenken hilft
+	var veer := damage.pull() * smoothstep(0.5, 4.0, absf(v))
+	steer = move_toward(steer, clampf(clampf(in_steer, -1, 1) * lim + veer, -top, top), dt * (1.3 if not bike else maxf(lim * 2.2, 0.03)) * damage.turn_rate())
 	brake_cmd = brk * BRAKE_REAR + hold * HANDBRAKE + assist * 2200.0     # für den Anhänger
 	var bk := mk * float(spec.r) / 0.40
 	for w in wheels:
@@ -651,7 +673,8 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 		w.sink = move_toward(w.sink, dig, dt * (0.05 + 0.06 * w.bog if dig > w.sink else 0.09))
 	else:
 		w.sink = move_toward(w.sink, 0.0, dt * 0.4)
-	var target := best + rise - w.sink
+	var no := wheels.find(w)
+	var target := best + rise - w.sink - (0.05 if damage.flat(no) else 0.0)
 	if not was:
 		w.hub = maxf(w.hub, minf(target, 0.0) - 0.04)
 	var prev := w.hub
@@ -667,8 +690,8 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 		var f_ := clampf((float(spec.axles[1]) - (spec.com as Vector3).z) / (float(spec.axles[1]) - float(spec.axles[0])), 0.2, 0.8)
 		share = 0.5 * (f_ if w.front else 1.0 - f_)
 	var pre := base_mass * 9.81 * share / spring
-	var f := spring * maxf(w.comp + pre, 0.0)
-	f += clampf(vel * (DAMP_BUMP if vel > 0.0 else DAMP_REBOUND), -DAMP_MAX, DAMP_MAX) * mk * float(spec.damp)
+	var f := spring * maxf(w.comp + pre - damage.sag(no), 0.0)
+	f += clampf(vel * (DAMP_BUMP if vel > 0.0 else DAMP_REBOUND), -DAMP_MAX, DAMP_MAX) * mk * float(spec.damp) * damage.damping(no)
 	if w.comp > bump:
 		# Der Gummianschlag schluckt Energie, sonst wirft er den Wagen in die Luft
 		f += (w.comp - bump) * BUMP_STOP * mk * (1.0 if vel > 0.0 else 0.25)
@@ -676,7 +699,7 @@ func _suspension(w: TruckWheel, space: PhysicsDirectSpaceState3D, up: Vector3, d
 			_bottom_t = 0.15
 			bottomed.emit(clampf(vel / 3.0, 0.1, 1.0))
 		if vel > 1.2 and not rush:
-			_hurt((vel - 1.2) * 0.35)
+			damage.jolt(no, _hurt((vel - 1.2) * 0.35))
 	w.load_n = clampf(f, 0.0, 38000.0 * mk)
 
 
@@ -704,12 +727,91 @@ func _contact_frame(w: TruckWheel, com: Vector3, grip: float, dt: float) -> void
 		drag = w.bog * float(spec.bog) * (float(TRIAL[w.trial][5]) + float(TRIAL[w.trial][6]) * w.dug)
 	w.plow = w.load_n * drag
 	w.roll_res = w.load_n * (float(sp[1]) + w.sink * 0.9) * w.r
+	if damage.flat(wheels.find(w)):
+		w.mu *= 0.78
+		w.roll_res += w.load_n * 0.05 * w.r
 
 
-func _hurt(amount: float) -> void:
+## Zustand senken; gibt den Verlust zurück, auch wenn schon alles auf null ist
+func _hurt(amount: float) -> float:
 	if _warm < 240 or amount <= 0.0:
+		return 0.0
+	var loss := amount * float(spec.frail) * (0.55 if Game.has_upgrade("suspension") else 1.0)
+	condition = maxf(condition - loss, 0.0)
+	return loss
+
+
+## Ein Aufprall verteilt sich auf viele Rechenschritte: sammeln, bis er vorbei ist
+func _gather(state: PhysicsDirectBodyState3D, loss: float) -> void:
+	var p := Vector3.ZERO
+	var d := Vector3.ZERO
+	var n := 0.0
+	for i in state.get_contact_count():
+		var j := state.get_contact_impulse(i)
+		var at := state.transform.affine_inverse() * state.get_contact_local_position(i)
+		p += at * j.length()
+		n += j.length()
+		var push := state.transform.basis.inverse() * j
+		# Immer nach innen, egal auf wen der Stoß gerechnet ist
+		d += push if push.dot(Vector3(0, 0.6, 0) - at) > 0.0 else -push
+	if n <= 0.0:
 		return
-	condition = maxf(condition - amount * float(spec.frail) * (0.55 if Game.has_upgrade("suspension") else 1.0), 0.0)
+	if _blow.is_empty():
+		_blow = {"p": Vector3.ZERO, "d": Vector3.ZERO, "n": 0.0, "loss": 0.0, "t": 0.15}
+	_blow.p += p
+	_blow.d += d
+	_blow.n += n
+	_blow.loss += loss
+
+
+## Der Aufprall ist vorbei: was hat er angerichtet?
+func strike(p: Vector3, d: Vector3, loss: float) -> void:
+	if loss < 0.4:
+		return
+	d = d.normalized()
+	damage.hit(p, d, loss, spec)
+	var s := clampf(loss / 30.0, 0.0, 1.0)
+	var front := model.windscreen()
+	var panes := model.panes_strained(damage)
+	if loss > 5.0:
+		for i in model.panes_near(p, 0.30 + 0.45 * s):
+			if not i in panes and (loss > 8.0 or model.laminated(i)):
+				panes.append(i)
+		if d.z > 0.5 and loss > 16.0 and front >= 0 and not front in panes and not damage.glass.has(front):
+			panes.append(front)      # die Wucht geht durch den ganzen Rahmen
+	for i in panes:
+		# Verbundglas springt nur und fällt erst bei einem zweiten schweren Schlag heraus
+		var tough := model.laminated(i)
+		if tough and damage.glass.has(i) and loss < 20.0:
+			continue
+		if damage.crack(i, not tough):
+			smashed.emit(p)
+	if loss > 9.0:
+		var near := model.loose_near(p, 0.12 + 0.25 * s)
+		near.erase("hood")
+		if model._tags.has("hood") and d.z > 0.5 and loss > 18.0 and absf(p.x) < 0.7:
+			near.append("hood")      # das Schloss springt auf
+		if bike and loss > 14.0:
+			near.append("mirror_l" if p.x + d.x * -0.5 < 0.0 else "mirror_r")
+		for n in near:
+			if damage.loosen(n) == 2:
+				model.wear(damage)
+				shed.emit(n)
+				if is_inside_tree() and get_parent() != null:
+					Scrap.drop(self, n)
+	crashed.emit(loss)
+
+
+## Flicken am Wegesrand
+func patch() -> void:
+	damage.patch()
+	heat = 0.0
+
+
+## Werkstatt: Zustand um a Punkte heben und den entsprechenden Teil der Schäden beheben
+func mend(a: float) -> void:
+	damage.mend(a / maxf(100.0 - condition, 1.0))
+	condition = minf(condition + a, 100.0)
 
 
 func _feedback(dt: float) -> void:
@@ -718,6 +820,11 @@ func _feedback(dt: float) -> void:
 	_prev_v = linear_velocity
 	accel = accel.lerp(a, 1.0 - exp(-dt / 0.05))
 	_bottom_t -= dt
+	if not _blow.is_empty():
+		_blow.t -= dt
+		if _blow.t <= 0.0:
+			_blows.append(_blow)
+			_blow = {}
 	_push_offer(dt)
 	jolt = lerpf(jolt, absf(accel.dot(global_basis.y)), 1.0 - exp(-dt / 0.3)) if _warm > 120 else 0.0
 	shake = lerpf(shake, rattle_of(accel, global_basis.y), 1.0 - exp(-dt / 0.6)) if _warm > 120 else 0.0
@@ -744,13 +851,20 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if imp > 1500.0 * mk and _warm > 240:
 		# Nach Tempoänderung statt Wucht: Rempler beim Rangieren sind billig
 		var dv := maxf(imp / mass - 1.0, 0.0)
-		_hurt(1.5 * pow(dv, 1.5) * (0.4 if rush else 1.0))
+		_gather(state, _hurt(1.5 * pow(dv, 1.5) * (0.4 if rush else 1.0)))
 		bumped.emit(clampf(imp / (6000.0 * mk), 0.1, 1.0))
 		if bike and imp / mass > FALL and not fallen:
 			fallen = true
 
 
 func _process(dt: float) -> void:
+	for b in _blows:
+		strike(b.p / b.n, b.d, b.loss)
+	_blows.clear()
+	if _shown != damage.rev:
+		_shown = damage.rev
+		model.wear(damage)
+	model.wear_step(dt, jolt, linear_velocity.length())
 	for i in 4:
 		var w := wheels[i]
 		var y := clampf(w.comp, -droop, bump + 0.04)
@@ -777,14 +891,15 @@ func _process(dt: float) -> void:
 	else:
 		washed = move_toward(washed, 0.0, dt * 0.04)
 		dirt = move_toward(dirt, 1.0, dt * v * 0.00010 * (1.0 if wheels[0].surface != WorldGen.Surf.MUD else 5.0))
-	VehicleModel.set_dirt(dirt, washed)
-	for l in _spots:
-		l.visible = lights
+	model.tint(dirt, washed)
+	for i in 2:
+		var l := _spots[i]
+		l.visible = lights and (bike or not damage.lamp[i])
 		l.rotation.x = -0.035 if high else -0.075
 		l.spot_range = 170.0 if high else 85.0
 		l.spot_angle = 27.0 if high else 34.0
 		l.spot_attenuation = 0.55 if high else 0.75
-		l.light_energy = 26.0 if high else 14.0
+		l.light_energy = (26.0 if high else 14.0) * (0.5 if bike and (damage.lamp[0] or damage.lamp[1]) else 1.0)
 	_spill.visible = lights
 	var rev := _reversing and in_brake > 0.03
 	_back.visible = (lights or rev) and night

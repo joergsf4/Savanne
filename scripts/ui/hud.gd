@@ -9,6 +9,8 @@ var quests: QuestManager
 var radio: CarRadio
 var place_prompt := ""
 var push_prompt := ""
+var fix_prompt := ""
+var fix := 0.0                ## Fortschritt beim Flicken
 var zones: Array[Array] = []            ## antippbare Flächen: [Rect2, Aktion]
 var _toasts: Array[Dictionary] = []
 var _font: Font
@@ -395,6 +397,9 @@ func _prompts() -> void:
 	elif place_prompt != "":
 		p = place_prompt
 		act = "interact"
+	elif fix_prompt != "":
+		p = fix_prompt
+		act = "interact"
 	elif truck.fuel <= 0.0:
 		act = "pause"
 		p = "Tank leer: %s Pause, dann abschleppen lassen" % Game.glyph("pause")
@@ -412,8 +417,9 @@ func _prompts() -> void:
 		else:
 			_box(pr)
 		_txt(Vector2(size.x * 0.5 - w * 0.5, cy), p, fs, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, w)
-		if quests.hold > 0.0:
-			draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 8, cy + 6, (w - 16) * clampf(quests.hold, 0, 1), 5), UiKit.GOLD)
+		var done := maxf(quests.hold, fix)
+		if done > 0.0:
+			draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 8, cy + 6, (w - 16) * clampf(done, 0, 1), 5), UiKit.GOLD)
 	var y := cy - 60.0
 	if Game.touch:
 		# Oben unter dem Kompass, damit das Auto frei bleibt

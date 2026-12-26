@@ -28,8 +28,23 @@ var _run: Array[float] = [0.0, 0.0, 0.0, 0.0]        ## Weg je Rad, damit das Pr
 var _last: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 
 
+var _steam: GPUParticles3D        ## Kühler leckt
+var _smoke: GPUParticles3D        ## Motor angeschlagen
+var _glass: GPUParticles3D
+
+
 func _ready() -> void:
 	truck = get_parent() as Truck
+	_steam = PoacherCar.cloud(self, Color(0.95, 0.95, 0.94, 0.24), Vector3.ZERO, 10 if Game.small else 20, 2.2, 1.7)
+	_smoke = PoacherCar.cloud(self, Color(0.17, 0.16, 0.15, 0.26), Vector3.ZERO, 10 if Game.small else 20, 2.6, 1.9)
+	_glass = _chips()
+	truck.smashed.connect(func(p: Vector3) -> void:
+		_glass.position = p
+		_glass.restart())
+	truck.damage.broke.connect(func(what: String, _t: String) -> void:
+		if what == "lamp":
+			_glass.position = (truck.spec.lamps as Vector3) * Vector3(1.0 if truck.damage.lamp[1] else -1.0, 1, 1)
+			_glass.restart())
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for i in 4:
 		var p := GPUParticles3D.new()
@@ -147,6 +162,40 @@ func _splash_emitter(at: Vector3) -> GPUParticles3D:
 	return p
 
 
+## Glassplitter, einmalig
+func _chips() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 24 if Game.small else 50
+	p.lifetime = 1.1
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.emitting = false
+	p.local_coords = false
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 0.18
+	m.direction = Vector3.UP
+	m.spread = 80.0
+	m.initial_velocity_min = 1.0
+	m.initial_velocity_max = 3.6
+	m.angle_max = 360.0
+	m.gravity = Vector3(0, -9.8, 0)
+	m.scale_min = 0.5
+	m.scale_max = 1.5
+	p.process_material = m
+	var b := BoxMesh.new()
+	b.size = Vector3(0.022, 0.003, 0.016)
+	var x := StandardMaterial3D.new()
+	x.albedo_color = Color(0.80, 0.92, 0.93, 0.8)
+	x.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	x.roughness = 0.05
+	b.material = x
+	p.draw_pass_1 = b
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	return p
+
+
 ## Nach einem Fahrzeugwechsel: Staub, Spritzer und Spuren an die neuen Räder
 func fit() -> void:
 	for i in 4:
@@ -154,9 +203,15 @@ func fit() -> void:
 		_dust[i].position = w.pos + Vector3(0, -0.3, 0.25)
 		_splash[i].position = w.pos + Vector3(signf(w.pos.x) * 0.10, -0.08, 0.15)
 		_last[i] = Vector3.ZERO
+	var nose := Vector3(0, 0.45, 0.1) if truck.bike else Vector3(0, 0.80, float(truck.spec.lamps.z) + 0.45)
+	_steam.position = nose
+	_smoke.position = nose + Vector3(0.1, 0, 0.25)
 
 
 func _physics_process(_dt: float) -> void:
+	var hurt := truck.damage.part
+	_steam.emitting = truck.fuel > 0.0 and (float(hurt.cooler) > Damage.NOTICE or truck.heat > 0.25)
+	_smoke.emitting = truck.fuel > 0.0 and float(hurt.engine) > 0.6
 	var v := truck.speed_kmh()
 	var tread: float = truck.spec.tread
 	for i in 4:

@@ -67,6 +67,9 @@ func _pane(p: Node, w: float) -> VBoxContainer:
 
 func _fill(list: VBoxContainer) -> void:
 	var qm := Game.quests
+	var hurt := Game.truck.damage.list()
+	if not hurt.is_empty():
+		list.add_child(UiKit.label("%s, Zustand %d %%. Beschädigt: %s" % [Game.truck.spec.short, int(Game.truck.condition), ", ".join(hurt)], 16))
 	list.add_child(UiKit.label("Laufende Aufträge" if qm.running.size() > 1 else "Laufender Auftrag", 19))
 	if qm.active != null:
 		_row(list, _from_quest(qm.active, "active"))

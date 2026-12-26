@@ -78,11 +78,16 @@ func _fill() -> void:
 	if Game.money < 10 and t.fuel < 12.0:
 		_wide(right, "Um einen Kanister bitten (15 l geschenkt)", _gift)
 	if garage or place.kind == "ranger":
+		var broken := t.damage.list()
 		var need := 100.0 - t.condition
+		if not broken.is_empty():
+			need = maxf(need, 1.0)      # auch eine kleine Schramme lässt sich ausbessern
 		var rate := (1.2 if garage else 1.8) * (0.5 if half else 1.0)
 		var amt := minf(need, Game.money / rate)
 		var rb := _wide(right, "Auto ist in Ordnung" if need < 1.0 else "Reparieren: +%d %% für %d Münzen" % [int(amt), int(ceilf(amt * rate))], _repair.bind(amt, rate))
 		rb.disabled = amt < 1.0
+		if not broken.is_empty():
+			right.add_child(UiKit.label("Beschädigt: %s" % ", ".join(broken), 15))
 		if half:
 			right.add_child(UiKit.label("Dank der Prüfhalle zum halben Preis.", 15, UiKit.GREEN))
 	var dark := DayCycle.is_dark()
@@ -252,7 +257,7 @@ func _gift() -> void:
 
 func _repair(a: float, rate: float) -> void:
 	Game.money = maxi(Game.money - int(ceilf(a * rate)), 0)
-	Game.truck.condition = minf(Game.truck.condition + a, 100.0)
+	Game.truck.mend(a)
 	_fill()
 
 

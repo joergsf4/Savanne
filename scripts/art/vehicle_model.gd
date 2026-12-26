@@ -67,6 +67,13 @@ var _ajar: Dictionary = {}        ## Karosserie ohne Türblätter
 var _leaves: Array[Node3D] = []   ## je Tür ein bewegliches Blatt
 var _swing_k := PackedFloat32Array()
 var _is_open := false
+var _lamp_inst: Dictionary = {}   ## Lampengläser -> sichtbares Netz
+var _pane_q: Array[Array] = []    ## Ecken jeder Scheibe
+var _tags: Dictionary = {}        ## lösbare Teile: r = Dreiecke je Baukasten, at/size = Lage, hinge/turn = wie es hängt
+var _from: Dictionary = {}
+var _solids: Array[Vector4] = []  ## starre Teile: Stelle, an der sie sitzen, und Größe der Auflage
+var _solid_from: Dictionary = {}
+var _work: Bodywork
 
 
 func _init() -> void:
@@ -78,13 +85,167 @@ func _init() -> void:
 		_inst[kind] = _mesh(_kits[kind], mat(kind))
 		add_child(_inst[kind])
 	for kind: String in _lenses:
-		add_child(_mesh(_lenses[kind], _glow[kind]))
+		_lamp_inst[kind] = _mesh(_lenses[kind], _glow[kind])
+		add_child(_lamp_inst[kind])
 	_finish_glass()
 
 
 ## Hier setzt jedes Fahrzeug seine Teile zusammen.
 func _build() -> void:
 	pass
+
+
+# --- Schäden ---------------------------------------------------------------
+
+## Was zwischen _begin und _end gebaut wird, gehört zu einem Teil, das sich lösen kann
+func _begin() -> void:
+	_from.clear()
+	for k: String in _kits:
+		_from[k] = (_kits[k] as MeshKit).v.size()
+	for k: String in _lenses:
+		_from["lens:" + k] = (_lenses[k] as MeshKit).v.size()
+
+
+func _end(part: String, at := Vector3.ZERO, size := Vector3.ZERO, hinge := Vector3.ZERO, turn := Vector3.ZERO) -> void:
+	if not _tags.has(part):
+		_tags[part] = {"r": {}, "at": at, "size": size, "hinge": hinge, "turn": turn}
+	var r: Dictionary = _tags[part].r
+	for pre: String in ["", "lens:"]:
+		var src := _kits if pre == "" else _lenses
+		for k: String in src:
+			var a := int(_from.get(pre + k, 0))
+			var b := (src[k] as MeshKit).v.size()
+			if b > a:
+				if not r.has(pre + k):
+					r[pre + k] = []
+				(r[pre + k] as Array).append(Vector2i(a, b))
+
+
+## Was zwischen _solid und _solid_end gebaut wird, ist starr: Gummi und massiver Stahl
+## verrücken bei einem Treffer als Ganzes, sie verbeulen nicht.
+func _solid() -> void:
+	_solid_from.clear()
+	for k: String in _kits:
+		_solid_from[k] = (_kits[k] as MeshKit).v.size()
+
+
+## at = wo das Teil am Wagen sitzt, r = wie groß die Auflage ist. Mehr als acht Teile kennt der Shader nicht.
+func _solid_end(at: Vector3, r: float) -> void:
+	assert(_solids.size() < 8)
+	at = _xf * at
+	_solids.append(Vector4(at.x, at.y, at.z, r))
+	var a := 1.0 - _solids.size() / 16.0
+	for k: String in _kits:
+		var c: PackedColorArray = (_kits[k] as MeshKit).c
+		for i in range(int(_solid_from.get(k, 0)), c.size()):
+			c[i].a = a
+		(_kits[k] as MeshKit).c = c
+
+
+## Schäden zeigen; heile Fahrzeuge kostet das nichts
+func wear(d: Damage) -> void:
+	if _work == null:
+		if d.empty():
+			return
+		_work = Bodywork.new(self)
+	_work.wear(d)
+
+
+## Je Bild: Netze nachziehen, Loses klappern lassen
+func wear_step(dt: float, jolt: float, speed: float) -> void:
+	if _work != null:
+		_work.step()
+		_work.swing(dt, jolt, speed)
+
+
+func tint(dirt: float, wet: float) -> void:
+	set_dirt(dirt, wet)
+	if _work != null:
+		_work.set_dirt(dirt, wet)
+
+
+## Scheiben im Umkreis eines Treffers
+func panes_near(p: Vector3, r: float) -> Array[int]:
+	var o: Array[int] = []
+	for i in _pane_q.size():
+		var q: Array = _pane_q[i]
+		var best := INF
+		for a: Vector3 in [Geometry3D.get_closest_point_to_segment(p, q[0], q[1]), Geometry3D.get_closest_point_to_segment(p, q[1], q[2]), Geometry3D.get_closest_point_to_segment(p, q[2], q[3]), Geometry3D.get_closest_point_to_segment(p, q[3], q[0]), (q[0] + q[2]) * 0.5]:
+			best = minf(best, p.distance_to(a))
+		if best < r:
+			o.append(i)
+	return o
+
+
+## Die Frontscheibe, -1 wenn es keine gibt
+func windscreen() -> int:
+	var o := -1
+	var z := INF
+	for i in _pane_q.size():
+		var q: Array = _pane_q[i]
+		if absf((q[1] - q[0]).x) > 1.0 and (q[0] as Vector3).z < z:
+			z = q[0].z
+			o = i
+	return o
+
+
+## Scheiben, deren Rahmen sich stärker verzogen hat, als Glas mitmacht
+func panes_strained(d: Damage) -> Array[int]:
+	if _work == null:
+		_work = Bodywork.new(self)
+	_work.dmg = d
+	var o: Array[int] = []
+	for i in _pane_q.size():
+		if _work.strain(i) > Bodywork.BRITTLE:
+			o.append(i)
+	return o
+
+
+## Verbundglas hält gesprungen zusammen, die übrigen Scheiben zerspringen in Krümel.
+## Die kleine Scheibe des Motorrads ist aus Kunststoff und reißt auch nur.
+func laminated(i: int) -> bool:
+	return i == windscreen() or self is BikeModel
+
+
+func loose_near(p: Vector3, r: float) -> Array[String]:
+	var o: Array[String] = []
+	for n: String in _tags:
+		var s: Vector3 = _tags[n].size
+		if AABB((_tags[n].at as Vector3) - s * 0.5, s).grow(r).has_point(p):
+			o.append(n)
+	return o
+
+
+## Das Teil als eigener Gegenstand, Nullpunkt in seiner Mitte
+func scrap(n: String) -> Node3D:
+	var root := Node3D.new()
+	var x := _work.piece(n)
+	x.position = -(_tags[n].at as Vector3)
+	root.add_child(x)
+	return root
+
+
+## Teile, die das Modell selbst beweglich gebaut hat (Lenker des Motorrads)
+func own_parts(_loose: Dictionary) -> void:
+	pass
+
+
+## Nach neuen Beulen passen die geschnittenen Türen nicht mehr
+func recarve() -> void:
+	if _leaves.is_empty():
+		return
+	var was := _swing_k.duplicate()
+	for l in _leaves:
+		l.queue_free()
+	_leaves.clear()
+	_shut.clear()
+	_ajar.clear()
+	_inst.erase("glass")
+	_swing_k.clear()
+	_is_open = false
+	for i in was.size():
+		if was[i] > 0.0:
+			swing(i, was[i])
 
 
 # --- Türen -----------------------------------------------------------------
@@ -131,6 +292,8 @@ func swing(i: int, k: float) -> void:
 	if any == _is_open:
 		return
 	_is_open = any
+	if _work != null:
+		_work.show_cracks(not any)
 	for kind: String in _inst:
 		(_inst[kind] as MeshInstance3D).mesh = (_ajar if any else _shut)[kind]
 
@@ -145,6 +308,10 @@ func _carve() -> void:
 		return
 	var kits := _kits.duplicate()
 	kits["glass"] = _panes
+	if _work != null:
+		_work.finish()
+		for kind: String in kits:
+			kits[kind] = _work.current(kind)
 	_inst["glass"] = glass
 	var parts: Array[Dictionary] = []
 	for d in ds:
@@ -409,6 +576,20 @@ func _lens(kind: String) -> MeshKit:
 func _pane(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col := Color(0.20, 0.30, 0.30, 0.34)) -> void:
 	_panes.xf = _xf
 	_panes.quad(a, b, c, d, col, Vector3(0, 1.1, 0.7) - _xf.origin)
+	_pane_q.append([_xf * a, _xf * b, _xf * c, _xf * d])
+
+
+## Seitenfenster in einem Zug, an den Säulen in einzelne Scheiben geteilt. a, b unten von vorn nach hinten, d, c oben.
+func _side_panes(a: Vector3, b: Vector3, c: Vector3, d: Vector3, posts: Array) -> void:
+	var lo := a
+	var hi := d
+	for z: float in posts:
+		var x := a.lerp(b, (z - a.z) / (b.z - a.z))
+		var y := d.lerp(c, (z - d.z) / (c.z - d.z))
+		_pane(lo, x, y, hi)
+		lo = x
+		hi = y
+	_pane(lo, b, c, hi)
 
 
 static func _emissive(col: Color, glow: Color) -> StandardMaterial3D:
@@ -519,6 +700,7 @@ func _pillar(sx: float, z0: float, z1: float, w0: float, w1: float) -> Array[Vec
 func _hood() -> void:
 	var p := _k("paint")
 	var t := _k("trim")
+	_begin()
 	# Haube: gewölbt, mit Mittelfeld
 	var h0: Array[Vector3] = [Vector3(-0.66, 0.80, -1.975), Vector3(0.66, 0.80, -1.975), Vector3(0.70, 0.84, -0.84), Vector3(-0.70, 0.84, -0.84),
 		Vector3(-0.585, 0.888, -1.90), Vector3(0.585, 0.888, -1.90), Vector3(0.63, 0.945, -0.84), Vector3(-0.63, 0.945, -0.84)]
@@ -528,6 +710,7 @@ func _hood() -> void:
 	# Lufthutze und Schlitze auf der Haube
 	for i in 5:
 		t.box(Vector3(0.0, 0.953 + i * 0.0045, -1.20 + i * 0.055), Vector3(0.34, 0.012, 0.022), BLACK, Vector3(-0.05, 0, 0))
+	_end("hood", _xf * Vector3(0, 0.88, -1.41), Vector3(1.40, 0.18, 1.14), _xf * Vector3(0.60, 0.85, -0.84), Vector3(0.10, 0.03, 0.045))
 	for sx: float in [-1.0, 1.0]:
 		# Haubenscharniere, Halter und Fugen
 		t.box(Vector3(sx * 0.50, 0.957, -0.85), Vector3(0.10, 0.018, 0.09), TRIM)
@@ -570,6 +753,7 @@ func _front(brand: String) -> void:
 		t.cyl(Vector3(sx * 0.735, 0.60, -1.98), Vector3(sx * 0.735, 0.60, -2.005), 0.052, 0.052, BLACK, 12)
 		t.cyl(Vector3(sx * 0.735, 0.47, -1.98), Vector3(sx * 0.735, 0.47, -2.005), 0.040, 0.040, BLACK, 12)
 	# Stoßstange aus Stahl mit Schrägen
+	_begin()
 	t.hexa([Vector3(-0.62, 0.075, -2.10), Vector3(0.62, 0.075, -2.10), Vector3(0.62, 0.075, -2.02), Vector3(-0.62, 0.075, -2.02),
 		Vector3(-0.70, 0.27, -2.15), Vector3(0.70, 0.27, -2.15), Vector3(0.70, 0.27, -2.00), Vector3(-0.70, 0.27, -2.00)] as Array[Vector3], TRIM)
 	for sx: float in [-1.0, 1.0]:
@@ -583,7 +767,9 @@ func _front(brand: String) -> void:
 		c.ring(Vector3(sx * 0.25, 0.80, -2.188), Vector3.BACK, 0.094, 0.009, CHROME, 18)
 		t.tube([Vector3(sx * 0.33, 0.25, -2.10), Vector3(sx * 0.33, 0.60, -2.12), Vector3(sx * 0.27, 0.70, -2.12), Vector3(0, 0.70, -2.12)] as Array[Vector3], 0.024, BLACK, 8)
 		t.tube([Vector3(sx * 0.33, 0.58, -2.12), Vector3(sx * 0.33, 0.50, -1.97)] as Array[Vector3], 0.016, BLACK, 6)
+	_end("bumper", _xf * Vector3(0, 0.30, -2.10), Vector3(1.86, 0.45, 0.30), _xf * Vector3(-0.80, 0.24, -1.96), Vector3(0, 0.05, -0.13))
 	# Winde: Trommel mit aufgewickeltem Seil, Motor, Seilfenster
+	_solid()
 	t.box(Vector3(0, 0.285, -2.14), Vector3(0.60, 0.022, 0.30), TRIM)
 	for i in 9:
 		m.cyl(Vector3(-0.128 + i * 0.032, 0.37, -2.15), Vector3(-0.098 + i * 0.032, 0.37, -2.15), 0.058 + 0.006 * (i % 2), 0.058 + 0.006 * (i % 2), ORANGE.darkened(0.12), 12)
@@ -596,7 +782,10 @@ func _front(brand: String) -> void:
 		m.cyl(Vector3(sx, 0.345, -2.300), Vector3(sx, 0.425, -2.300), 0.017, 0.017, CHROME, 8)
 		t.box(Vector3(sx, 0.33, -2.25), Vector3(0.02, 0.09, 0.10), TRIM)
 	m.ring(Vector3(0.02, 0.33, -2.345), Vector3.RIGHT, 0.032, 0.010, ORANGE, 10)
+	_solid_end(Vector3(0, 0.30, -2.10), 0.20)
+	_begin()
 	_plate(Vector3(0, 0.165, -2.135), true)
+	_end("bumper")
 
 
 func _front_lamps() -> void:
@@ -606,7 +795,9 @@ func _front_lamps() -> void:
 		var hp := Vector3(sx * 0.465, 0.545, -1.995)
 		h.cyl(hp, hp + Vector3(0, 0, -0.016), 0.117, 0.095, LENS, 18)
 		h.cyl(hp + Vector3(0, 0, -0.016), hp + Vector3(0, 0, -0.027), 0.095, 0.045, LENS, 18)
+		_begin()
 		_lens("far").cyl(Vector3(sx * 0.25, 0.80, -2.185), Vector3(sx * 0.25, 0.80, -2.200), 0.088, 0.066, Color(1.0, 0.92, 0.66), 16)
+		_end("bumper")
 		h.cyl(Vector3(sx * 0.735, 0.47, -2.005), Vector3(sx * 0.735, 0.47, -2.015), 0.032, 0.026, LENS, 10)
 		am.cyl(Vector3(sx * 0.735, 0.60, -2.005), Vector3(sx * 0.735, 0.60, -2.018), 0.044, 0.036, AMBER, 12)
 		am.bevel(Vector3(sx * 0.866, 0.785, -0.94), Vector3(0.014, 0.034, 0.07), 0.004, AMBER)
@@ -1212,9 +1403,11 @@ static func _wheel_heavy(r: float) -> Node3D:
 
 ## Außenspiegel mit Arm: Fuß und Mitte des Gehäuses
 func _mirror(foot: Vector3, at: Vector3, size := Vector2(0.15, 0.22)) -> void:
+	_begin()
 	_k("trim").tube([foot, foot.lerp(at, 0.7) + Vector3(0, 0.01, 0)] as Array[Vector3], 0.012, BLACK, 6)
 	_k("trim").bevel(at, Vector3(size.x, size.y, 0.07), 0.018, BLACK)
 	_k("chrome").box(at + Vector3(0, 0, 0.038), Vector3(size.x - 0.03, size.y - 0.035, 0.006), Color(0.75, 0.85, 0.92))
+	_end("mirror_l" if at.x < 0.0 else "mirror_r", _xf * at, Vector3(size.x, size.y, 0.10), _xf * foot, Vector3(0.25, 0, -signf(at.x) * 1.05))
 
 
 func _handle(x: float, y: float, z: float) -> void:

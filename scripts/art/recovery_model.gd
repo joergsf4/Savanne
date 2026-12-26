@@ -98,6 +98,7 @@ func _face() -> void:
 		m.box(Vector3(sx * 0.38, 0.24, z - 0.18), Vector3(0.034, 0.11, 0.12), STEEL.darkened(0.3))
 		m.ring(Vector3(sx * 0.38, 0.185, z - 0.235), Vector3.RIGHT, 0.055, 0.014, ORANGE, 12)
 	# Winde mit breiter Trommel
+	_solid()
 	t.box(Vector3(0, 0.325, z - 0.17), Vector3(0.72, 0.03, 0.30), TRIM)
 	for i in 11:
 		m.cyl(Vector3(-0.187 + i * 0.034, 0.445, z - 0.14), Vector3(-0.155 + i * 0.034, 0.445, z - 0.14), 0.078 + 0.008 * (i % 2), 0.078 + 0.008 * (i % 2), STEEL.darkened(0.2), 14)
@@ -109,6 +110,7 @@ func _face() -> void:
 	for x: float in [-0.21, 0.21]:
 		m.box(Vector3(x, 0.435, z - 0.255), Vector3(0.020, 0.16, 0.12), STEEL.darkened(0.2))
 	m.ring(Vector3(0.03, 0.380, z - 0.315), Vector3.RIGHT, 0.044, 0.014, ORANGE, 11)
+	_solid_end(Vector3(0, 0.34, z - 0.10), 0.25)
 	_plate(Vector3(0, 0.560, z - 0.050), true)
 
 
@@ -226,6 +228,7 @@ func _crane() -> void:
 	var m := _k("metal")
 	var c := _k("chrome")
 	var foot := Vector3(0, DECK, -0.16)
+	_solid()
 	m.cyl(foot, foot + Vector3(0, 0.10, 0), 0.34, 0.32, STEEL.darkened(0.45), 22)
 	for i in 10:
 		var a := TAU * i / 10.0
@@ -276,6 +279,7 @@ func _crane() -> void:
 	# Warnschild am Ausleger
 	_side_text("6 T", hinge.lerp(tip, 0.30) + Vector3(0.118, 0, 0), 0.022, BLACK, 1.0)
 	_side_text("6 T", hinge.lerp(tip, 0.30) + Vector3(-0.118, 0, 0), 0.022, BLACK, -1.0)
+	_solid_end(foot, 0.25)
 
 
 func _back() -> void:

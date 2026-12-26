@@ -102,6 +102,7 @@ func _rear() -> void:
 		_tail_lamp(Vector3(sx * 0.745, 0.66, 2.127))
 		_lens("tail").box(Vector3(sx * 0.72, 0.185, 2.222), Vector3(0.10, 0.035, 0.006), Color(0.75, 0.06, 0.04))
 	# Ersatzrad auf Träger mit Hülle
+	_solid()
 	t.box(Vector3(0.10, 0.78, 2.13), Vector3(0.34, 0.10, 0.06), BLACK)
 	_k("rubber").cyl(Vector3(0.10, 0.80, 2.150), Vector3(0.10, 0.80, 2.190), 0.350, 0.392, BLACK.lightened(0.03), 24)
 	_k("rubber").cyl(Vector3(0.10, 0.80, 2.190), Vector3(0.10, 0.80, 2.330), 0.392, 0.392, BLACK.lightened(0.03), 24)
@@ -113,6 +114,7 @@ func _rear() -> void:
 	t.box(Vector3(0.10, 0.765, 2.393), Vector3(0.018, 0.13, 0.006), paint_d)
 	for q: Array in [[0.0, 0.875, 0.22], [-0.05, 0.852, 0.24], [0.06, 0.832, 0.20]]:
 		t.box(Vector3(0.10 + float(q[0]), q[1], 2.393), Vector3(q[2], 0.024, 0.006), paint_d)
+	_solid_end(Vector3(0.10, 0.80, 2.10), 0.25)
 	# Stoßstange, Haken, Kennzeichen, Leiter, Auspuff
 	t.bevel(Vector3(0, 0.185, 2.155), Vector3(1.66, 0.16, 0.13), 0.022, TRIM)
 	m.box(Vector3(0, 0.268, 2.155), Vector3(1.10, 0.006, 0.09), STEEL.darkened(0.25))
@@ -257,7 +259,7 @@ func _windows() -> void:
 	_pane(Vector3(-0.79, 0.965, -0.800), Vector3(0.79, 0.965, -0.800), Vector3(0.72, 1.44, -0.560), Vector3(-0.72, 1.44, -0.560), Color(0.24, 0.36, 0.36, 0.22))
 	_pane(Vector3(-0.79, 0.93, 2.070), Vector3(0.79, 0.93, 2.070), Vector3(0.72, 1.44, 2.000), Vector3(-0.72, 1.44, 2.000))
 	for sx: float in [-1.0, 1.0]:
-		_pane(Vector3(sx * 0.830, 0.93, -0.77), Vector3(sx * 0.830, 0.93, 2.03), Vector3(sx * 0.752, 1.44, 1.98), Vector3(sx * 0.752, 1.44, -0.52))
+		_side_panes(Vector3(sx * 0.830, 0.93, -0.77), Vector3(sx * 0.830, 0.93, 2.03), Vector3(sx * 0.752, 1.44, 1.98), Vector3(sx * 0.752, 1.44, -0.52), [0.31, 1.14])
 
 
 ## Rechts vorn, rechts hinten, links hinten, Heck

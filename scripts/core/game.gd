@@ -160,7 +160,7 @@ func new_game(s: int) -> void:
 
 ## Tank, Zustand und Kilometer des gefahrenen Fahrzeugs merken
 func park() -> void:
-	cars[truck.kind] = {"fuel": truck.fuel, "condition": truck.condition, "odo": truck.odometer, "mode": int(truck.dt_train.mode)}
+	cars[truck.kind] = {"fuel": truck.fuel, "condition": truck.condition, "odo": truck.odometer, "mode": int(truck.dt_train.mode), "damage": truck.damage.to_dict()}
 
 
 ## Werte eines eigenen Fahrzeugs in den Wagen übernehmen; ein neues ist vollgetankt und heil
@@ -168,6 +168,7 @@ func unpark(kind: String) -> void:
 	var c: Dictionary = cars.get(kind, {})
 	truck.fuel = minf(float(c.get("fuel", truck.tank_size())), truck.tank_size())
 	truck.condition = float(c.get("condition", 100.0))
+	truck.damage.from_dict(c.get("damage"), truck.condition)
 	truck.odometer = float(c.get("odo", 0.0))
 	var m := int(c.get("mode", truck.spec.mode))
 	truck.dt_train.mode = (m if m in (truck.spec.modes as Array) else int(truck.spec.mode)) as Drivetrain.Mode
@@ -230,7 +231,7 @@ func save_game(path := "") -> bool:
 	var d := {
 		"v": 1, "seed": seed_value, "money": money, "rep": rep, "upgrades": upgrades, "clock": clock, "day": day,
 		"done": done_count, "visited": visited, "journal": journal, "pos": truck.global_position, "yaw": atan2(f.x, f.z),
-		"fuel": truck.fuel, "condition": truck.condition, "mode": truck.dt_train.mode, "odo": truck.odometer,
+		"fuel": truck.fuel, "condition": truck.condition, "mode": truck.dt_train.mode, "odo": truck.odometer, "damage": truck.damage.to_dict(),
 		"quest": quests.to_dict(), "car": truck.kind, "cars": cars,
 	}
 	var file := FileAccess.open(path, FileAccess.WRITE)

@@ -67,6 +67,7 @@ func _nose() -> void:
 	var t := _k("trim")
 	var c := _k("chrome")
 	var m := _k("metal")
+	_begin()
 	p.hexa([Vector3(-0.80, 0.84, -2.18), Vector3(0.80, 0.84, -2.18), Vector3(0.80, 0.86, -1.015), Vector3(-0.80, 0.86, -1.015),
 		Vector3(-0.74, 0.895, -2.13), Vector3(0.74, 0.895, -2.13), Vector3(0.74, 0.945, -1.015), Vector3(-0.74, 0.945, -1.015)] as Array[Vector3], paint)
 	for sx: float in [-1.0, 1.0]:
@@ -77,6 +78,7 @@ func _nose() -> void:
 	t.box(Vector3(0, 0.945, -1.010), Vector3(1.44, 0.03, 0.10), BLACK)
 	for i in 4:
 		t.box(Vector3(0, 0.925 + i * 0.0045, -1.36 + i * 0.06), Vector3(0.26, 0.012, 0.024), BLACK, Vector3(-0.05, 0, 0))
+	_end("hood", Vector3(0, 0.90, -1.60), Vector3(1.60, 0.14, 1.16), Vector3(0.70, 0.87, -1.02), Vector3(0.10, 0.03, 0.045))
 	# Bug
 	p.box(Vector3(0, 0.80, -2.155), Vector3(1.60, 0.11, 0.09), paint)
 	p.box(Vector3(0, 0.335, -2.155), Vector3(1.60, 0.09, 0.09), paint)
@@ -96,6 +98,7 @@ func _nose() -> void:
 		_lens("amber").bevel(Vector3(sx * 0.805, 0.565, -2.185), Vector3(0.060, 0.19, 0.05), 0.010, AMBER)
 		_lens("amber").bevel(Vector3(sx * 0.866, 0.785, -1.15), Vector3(0.014, 0.034, 0.07), 0.004, AMBER)
 	# Verchromte Stoßstange, davor Winde und Rohrbügel
+	_begin()
 	c.bevel(Vector3(0, 0.205, -2.250), Vector3(1.78, 0.15, 0.10), 0.030, CHROME)
 	for sx: float in [-1.0, 1.0]:
 		c.hexa([Vector3(sx * 0.87, 0.14, -2.29), Vector3(sx * 0.93, 0.14, -2.17), Vector3(sx * 0.93, 0.14, -2.02), Vector3(sx * 0.87, 0.14, -2.02),
@@ -104,6 +107,9 @@ func _nose() -> void:
 		t.tube([Vector3(sx * 0.36, 0.26, -2.28), Vector3(sx * 0.36, 0.52, -2.33), Vector3(sx * 0.29, 0.61, -2.34), Vector3(0, 0.61, -2.34)] as Array[Vector3], 0.022, STEEL.darkened(0.55), 8)
 		m.box(Vector3(sx * 0.60, 0.145, -2.30), Vector3(0.026, 0.08, 0.09), STEEL.darkened(0.3))
 		m.ring(Vector3(sx * 0.60, 0.105, -2.345), Vector3.RIGHT, 0.040, 0.011, ORANGE, 12)
+	_plate(Vector3(0, 0.165, -2.308), true)
+	_end("bumper", Vector3(0, 0.28, -2.24), Vector3(1.86, 0.40, 0.30), Vector3(-0.84, 0.21, -2.10), Vector3(0, 0.05, -0.12))
+	_solid()
 	t.box(Vector3(0, 0.285, -2.33), Vector3(0.60, 0.022, 0.26), TRIM)
 	for i in 9:
 		m.cyl(Vector3(-0.128 + i * 0.032, 0.365, -2.35), Vector3(-0.098 + i * 0.032, 0.365, -2.35), 0.054 + 0.006 * (i % 2), 0.054 + 0.006 * (i % 2), STEEL.darkened(0.15), 12)
@@ -113,7 +119,7 @@ func _nose() -> void:
 	for y: float in [0.33, 0.40]:
 		m.box(Vector3(0, y, -2.470), Vector3(0.32, 0.018, 0.028), STEEL)
 	m.ring(Vector3(0.02, 0.325, -2.505), Vector3.RIGHT, 0.030, 0.010, ORANGE, 10)
-	_plate(Vector3(0, 0.165, -2.308), true)
+	_solid_end(Vector3(0, 0.30, -2.25), 0.20)
 
 
 func _cabin() -> void:
