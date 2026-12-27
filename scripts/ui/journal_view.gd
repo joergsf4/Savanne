@@ -17,6 +17,7 @@ const HEIGHT := 590.0
 
 var rows: Array[Button] = []
 var take: Button               ## Annehmen-Knopf der offenen Seite
+var drop: Button               ## Abbrechen-Knopf eines laufenden Auftrags
 var _page: VBoxContainer
 var _scroll: ScrollContainer
 
@@ -118,8 +119,11 @@ func _row(list: VBoxContainer, e: Dictionary) -> void:
 		_show(e)
 		if take != null:
 			# Sonst springt das Steuerkreuz zu einem anderen Eintrag links
-			UiKit.stay(take)
+			UiKit.stay(take, null, drop)
 			take.focus_neighbor_left = take.get_path_to(b)
+			if drop != null and drop != take:
+				UiKit.stay(drop, take)
+				drop.focus_neighbor_left = drop.get_path_to(b)
 			take.grab_focus())
 	b.custom_minimum_size = Vector2(LEFT - 14.0, 54.0 * Game.text_scale)
 	b.focus_entered.connect(_show.bind(e))
@@ -162,6 +166,7 @@ func _show_build() -> void:
 		_page.remove_child(c)
 		c.queue_free()
 	take = null
+	drop = null
 	_scroll.scroll_vertical = 0
 	var c := Game.quests.campaign
 	var n := c.chapter()
@@ -211,6 +216,7 @@ func _show(e: Dictionary) -> void:
 		_page.remove_child(c)
 		c.queue_free()
 	take = null
+	drop = null
 	_scroll.scroll_vertical = 0
 	var st: Array = STATES[e.state]
 	_page.add_child(UiKit.label(e.title, 26, UiKit.ACCENT))
@@ -253,6 +259,7 @@ func _live(q: Quest, running: bool) -> void:
 				Game.quests.pin(q)
 				closed.emit())
 			_page.add_child(take)
+		_drop_button(q)
 		return
 	var out := Game.quests.clashes(q)
 	var text := "Auftrag annehmen"
@@ -268,6 +275,22 @@ func _live(q: Quest, running: bool) -> void:
 	take = UiKit.button(text, _take.bind(q))
 	take.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_page.add_child(take)
+
+
+## Abbrechen fragt einmal nach, ein Druck aus Versehen kostet nichts
+func _drop_button(q: Quest) -> void:
+	var b := UiKit.button("Auftrag abbrechen", func() -> void: pass)
+	b.pressed.connect(func() -> void:
+		if b.has_meta("sure"):
+			Game.quests.abandon(q)
+			closed.emit()
+		else:
+			b.set_meta("sure", true)
+			b.text = "Wirklich abbrechen?" if q.extra == "way" else "Wirklich abbrechen? (Ansehen -2)")
+	_page.add_child(b)
+	drop = b
+	if take == null:
+		take = b
 
 
 func _take(q: Quest) -> void:

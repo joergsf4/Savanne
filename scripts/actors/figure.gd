@@ -809,16 +809,30 @@ func _rest_wave(q: PackedFloat32Array) -> void:
 	q[S0] = s
 
 
+## Winken: Oberarm zur Seite und etwas nach vorn, Unterarm nach oben, Handfläche zum Gegenüber.
+## Der Unterarm pendelt aus dem Ellbogen, der Oberarm bleibt ruhig: Nahe der Waagerechten springen
+## die Drehwinkel der Schulter schon bei kleinen Bewegungen.
 func _wave(q: PackedFloat32Array, i: int) -> void:
 	var t := _t * (9.0 if not _old else 7.0) + i * 1.3
 	var o := i * 3
-	q[AL + o] = 0.12
-	q[ALZ + o] = 2.42 + sin(t) * 0.24
-	q[EL + o] = 0.42 + sin(t + 0.6) * 0.10
-	q[S0 + i] = 0.9
-	q[V0 + i] = sin(t - 0.9) * (0.35 if i == 1 else -0.35)
+	var s := sin(t)
+	_raise(q, i, Vector3(0.84, -0.24, -0.40), Vector3(0.0, 1.0, -0.12))
+	q[EL + o] = 1.92 + s * (0.30 if not _old else 0.22)
+	q[V0 + i] = sin(t - 0.9) * (0.25 if i == 1 else -0.25)
+	q[W0 + i] = 0.0
 	q[HX] = 0.06
-	q[ROLL] += sin(t) * 0.012 + (0.03 if i == 1 else -0.03)
+	q[ROLL] += s * 0.012 + (0.03 if i == 1 else -0.03)
+
+
+## Schulter so drehen, dass der Oberarm entlang u zeigt und der Ellbogen nach up hin beugt.
+## Gerechnet für den rechten Arm, der linke ist sein Spiegelbild.
+func _raise(q: PackedFloat32Array, i: int, u: Vector3, up: Vector3) -> void:
+	var y := -u.normalized()
+	var z := -(up - y * up.dot(y)).normalized()
+	var e := Basis(y.cross(z), y, z).get_euler()
+	q[AL + i * 3] = e.x
+	q[S0 + i] = e.y
+	q[ALZ + i * 3] = e.z
 
 
 func _act_laugh(q: PackedFloat32Array) -> void:

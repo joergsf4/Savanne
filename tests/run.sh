@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p out/log
 touch out/.gdignore
-[ $# -eq 0 ] && set -- parse drive world quests game pad touch audio race fahrzeuge flotte piste hitch fauna dorf hof radio attract duo rast einstieg aufbau bruecke verkehr wegesrand schaden
+[ $# -eq 0 ] && set -- parse drive world quests game pad touch audio race fahrzeuge flotte piste hitch fauna dorf hof radio attract duo rast einstieg aufbau bruecke verkehr wegesrand schaden bergung
 godot --headless --path . --import >/dev/null 2>&1
 jobs=()
 export TEST_LIMIT=150      # unter Volllast läuft alles etwa halb so schnell
@@ -22,6 +22,7 @@ for t in "$@"; do
     verkehr) for p in "begegnung 3" "begegnung 7" "sperre 3" "sperre 5" "sperre 9" "strecken 3" "strecken 12" "ablauf 3" "hupe 3"; do jobs+=("verkehr $p"); done ;;
     wegesrand) for p in "plaetze 3" "plaetze 7" "plaetze 12" "ablauf 3" "ablauf 7" "ablauf 12" "motorrad 3" "regeln 3"; do jobs+=("wegesrand $p"); done ;;
     schaden) for p in gelaende motorrad safari pickup bus berge spiel; do jobs+=("schaden $p"); done ;;
+    bergung) for p in bus auto; do jobs+=("bergung $p"); done ;;
     dorf) for p in 3 7; do jobs+=("dorf $p"); done ;;
     *) jobs+=("$t") ;;
   esac

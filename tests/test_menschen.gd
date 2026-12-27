@@ -66,5 +66,37 @@ func run() -> void:
 			get_viewport().get_texture().get_image().save_png("%s/m_%s_%d.png" % [out, r, v])
 		for f in figs:
 			f.free()
+	await _winken(cam, out)
 	var tris: int = (Folk.spec(0, "woman").far as Mesh).surface_get_array_len(0) / 3
 	runner.check(true, "Studio fertig, %d Dreiecke je Person" % tris)
+
+
+## Winken aus der Nähe: von vorn und von der Seite, je drei Augenblicke der Bewegung, dazu das Heben des Arms
+func _winken(cam: Camera3D, out: String) -> void:
+	var who := [["man", 2, ""], ["woman", 1, ""], ["elder", 0, "stick"], ["boy", 0, ""], ["woman", 2, "jug"]]
+	for side: Array in [["vorn", PI], ["seite", PI * 0.5], ["heben", PI + 0.6]]:
+		for step in 3:
+			var figs: Array[Figure] = []
+			for i in who.size():
+				var f := Figure.new()
+				add_child(f)
+				f.setup(who[i][1], who[i][0])
+				f.position = Vector3((i - 2.0) * 1.05, 0, 0)
+				f.rotation.y = side[1]
+				f.act = "idle" if side[0] == "heben" else "wave"
+				f.hold(who[i][2] if who[i][2] == "stick" else "", "jug" if who[i][2] == "jug" else "")
+				for j in 70 + (step * 14 if side[0] != "heben" else 0):
+					f.tick(1.0 / 60.0, 0.0)
+				if side[0] == "heben":
+					f.act = "wave"
+					for j in 6 + step * 6:
+						f.tick(1.0 / 60.0, 0.0)
+				figs.append(f)
+			cam.position = Vector3(0, 1.25, 8.4)
+			cam.look_at(Vector3(0, 1.1, 0))
+			for i in 3:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s/winken_%s_%d.png" % [out, side[0], step])
+			for f in figs:
+				f.free()

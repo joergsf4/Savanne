@@ -4,6 +4,13 @@
 
 Auf einem Rechner am besten mit Chrome, Edge oder Firefox, mit Tastatur oder Gamepad (einmal eine Taste drücken, damit der Browser es erkennt). Der erste Aufruf lädt rund 10 MB. Der Spielstand bleibt im Browser. Gegenüber der Desktop-Version fehlen einige Lichteffekte, und das Autoradio zeigt keine Liedtitel. Die Seite ist für Suchmaschinen gesperrt (`noindex`, steht in `export_presets.cfg`).
 
+**Herunterladen für Mac und Windows: https://github.com/joergsf4/Savanne/releases/latest**
+
+- Mac (Apple und Intel, ab macOS 11): Zip öffnen, „Heart of Africa“ in den Ordner Programme ziehen und starten. Die App ist nicht bei Apple registriert, deshalb blockiert macOS den ersten Start. Dann unter Systemeinstellungen, Datenschutz & Sicherheit, ganz unten „Dennoch öffnen“ wählen.
+- Windows (64 Bit, ab Windows 10): Zip entpacken und `HeartOfAfrica.exe` starten. Meldet sich SmartScreen, auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken.
+
+Der Spielstand liegt auf dem Rechner und ist vom Browser getrennt. Gebaut werden beide mit `tools/nativ.sh` (Ergebnis in `out/nativ`), die Browser-Version mit `tools/web.sh`.
+
 Low-Poly-Spiel für Godot 4.7: Mit dem Geländewagen durch eine prozedural erzeugte afrikanische Savanne fahren, liefern, bergen und helfen.
 
 ## Starten
@@ -72,6 +79,8 @@ Die Haufenwolken sind echte Volumen: `shaders/cloud_bake.gdshader` tastet eine 3
 - Pisten queren den Fluss an flachen Furten. Tieferes Wasser bremst stark.
 - Schlüsselstellen: Morast, Tiefsand und Steilhänge sind mit Warntafel und rot-weißen Pfosten markiert und stehen auf der Karte (Wellen, Punkte, Dreieck). Auf Pisten liegt keine. Im Morast helfen 4L, beide Sperren und wenig Gas, im Tiefsand 4L und die Mittelsperre, am Steilhang 4L, beide Sperren und halbes Gas; bergab bremst in 4L der Motor. Vollgas gräbt die Räder ein.
 - Feststecken: Kurze Tipps nennen Ursache und nächsten Schritt (in den Optionen abschaltbar). Hilft nichts mehr, die Winde an einen Baum oder Pfosten hängen und das Auto herausziehen. Nachlesen lässt sich alles in der Pause unter „Fahrtechnik“.
+- Bergen: Steckt jemand fest, entscheidet dein eigener Standplatz. Von Gras, Erde oder Piste und aus gut 20 m Abstand hält der Wagen, auf Sand oder bergauf rutscht er selbst zur Last. Dann nennt ein Hinweis den Grund, und eine andere Seite hilft.
+- Aufgeben: Laufende Aufträge lassen sich im Tagebuch und in der Pause abbrechen, das kostet 2 Ansehen.
 - Fahrschule: In der Werkstatt gibt es vier kurze, freiwillige Übungen: Steilhang, Sperren im Morast, Selbstbergung und Lasten ziehen.
 - Geländeaufträge: Funkmast auf dem Steilhang, Messgerät aus Tiefsand oder Morast, Safaribus bergen, Vermessung an drei Stellen und die Expedition, die alles verbindet. Mittlere gibt es ab 5, schwere ab 12 Sternen, die Expedition ab 25.
 - Sterne: Jeder Auftrag bringt bis zu drei, für das Erledigen, für gute Behandlung von Fracht, Gästen oder Auto und für ein freiwilliges Bonusziel (Zeit, ohne Winde, ohne Schaden und Ähnliches). Jeder Zusatzstern bringt 10 % mehr Lohn. Scheitern kann man daran nicht.

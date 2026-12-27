@@ -53,6 +53,8 @@ var settlements: Array[Settlement] = []
 var bridges: Array[BridgeWork] = []
 var wayside: Wayside           ## Begegnungen am Wegesrand
 var campaign: Campaign         ## Hauptgeschichte: was wo gebaut wird
+var _slip_fix := ""             ## was dagegen hilft, steht bis zum nächsten Versuch in der Auftragstafel
+var _slip := 0.0                ## wie lange der Wagen beim Bergen schon selbst rutscht (s)
 var _crates := 0
 var _lost := 0.0               ## Sekunden ohne Anschluss an den Fluchtwagen
 var _speaker: Quest            ## wessen Hinweis gerade gilt; nur er hört auf die Taste
@@ -548,6 +550,7 @@ func _clear(q: Quest = null) -> void:
 	if arrest != null and running.is_empty():
 		_leave(arrest)
 		arrest = null
+	_slip_fix = ""
 	if q.mark != null:
 		q.mark.queue_free()
 		q.mark = null
@@ -1073,6 +1076,8 @@ func step_text(q: Quest) -> String:
 	var t := str(s.look if area_of(q) > 0.0 and s.has("look") else s.get("text", ""))
 	if s.get("t", "") == "tour":
 		t += " (%d von %d)" % [(s.done as Array).size(), (s.pts as Array).size()]
+	if s.get("t", "") == "pull" and _slip_fix != "" and q == active:
+		t = _slip_fix
 	return Quest.say(t)
 
 
@@ -1408,7 +1413,19 @@ func _step(q: Quest, dt: float) -> void:
 			if not t.winch.attached and d < 28.0:
 				q.prompt = Quest.say("Winde {winch} anhängen (langsam, Ziel vor dem Auto)")
 				q.action = "winch"
+			# Zieht sich der Wagen selbst heran statt der Last?
+			var stuck := q.nodes.get(s.ent) as RigidBody3D
+			var slides := stuck != null and t.winch.target_body == stuck and t.winch.tension > 1200.0 and t.linear_velocity.length() > 0.12 and stuck.linear_velocity.length() < t.linear_velocity.length() * 0.4
+			_slip = clampf(_slip + (dt if slides else -dt * 0.5), 0.0, 3.0)
+			if t.winch.attached and _slip > 1.0:
+				var tip := Coach.slip_advice(t, p)
+				q.prompt = tip[0]
+				_slip_fix = tip[1]
+			elif t.winch.attached and _slip == 0.0 and stuck != null and stuck.linear_velocity.length() > 0.2:
+				_slip_fix = ""            # diesmal hält er
 			if done:
+				_slip = 0.0
+				_slip_fix = ""
 				t.winch.detach()
 				_advance(q)
 		"shoot":
@@ -2052,13 +2069,15 @@ func _body(e: Dictionary) -> RigidBody3D:
 			calf.run_alone(3)
 			b.add_child(calf)
 		"bus":
+			# Haltekraft und Reibung zusammen gut 9 kN. Der Geländewagen steht auf Sand mit 10, auf Gras mit 12 kN:
+			# Aus schlechter Lage rutscht er selbst, aber gute Plätze muss es rund um jedes Loch geben
 			b.mass = 3000.0
 			b.hold = 5000.0
 			var x := BoxShape3D.new()
 			x.size = Vector3(1.9, 1.5, 4.6)
 			cs.shape = x
 			cs.position.y = 1.0
-			pm.friction = 0.25
+			pm.friction = 0.15
 			b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 			b.center_of_mass = Vector3(0, 0.35, 0)
 			b.angular_damp = 2.0
@@ -2068,12 +2087,12 @@ func _body(e: Dictionary) -> RigidBody3D:
 			b.add_child(k.instance())
 		_:
 			b.mass = 1250.0
-			b.hold = float(e.get("hold", 5500.0 if e.kind == "stuck" else 0.0))
+			b.hold = float(e.get("hold", 4300.0 if e.kind == "stuck" else 0.0))
 			var x := BoxShape3D.new()
 			x.size = Vector3(1.55, 0.95, 3.7)
 			cs.shape = x
 			cs.position.y = 0.55
-			pm.friction = 0.55 if e.kind == "stuck" else 1.0
+			pm.friction = 0.30 if e.kind == "stuck" else 1.0
 			b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 			b.center_of_mass = Vector3(0, 0.25, 0)
 			b.angular_damp = 2.0

@@ -165,8 +165,20 @@ func run() -> void:
 	runner.check(Game.quests.active == old, "A auf einem offenen Auftrag wählt erst den Annehmen-Knopf")
 	await btn(JOY_BUTTON_A)
 	runner.check(Game.quests.active != null and Game.quests.active != old and main._overlay == null and not get_tree().paused, "zweites A nimmt den Auftrag dazu oder wechselt")
+	# Abbrechen im Tagebuch: fragt einmal nach
+	var had := Game.quests.running.size()
+	await btn(JOY_BUTTON_RIGHT_STICK)
+	await btn(JOY_BUTTON_A)
+	j = main._overlay as JournalView
+	runner.check(j.drop != null and j.drop.has_focus(), "Tagebuch: laufender Auftrag hat einen Abbrechen-Knopf")
+	await btn(JOY_BUTTON_A)
+	runner.check(Game.quests.running.size() == had and j.drop.text.begins_with("Wirklich"), "Erster Druck fragt nach: %s" % j.drop.text)
+	await btn(JOY_BUTTON_A)
+	runner.check(Game.quests.running.size() == had - 1 and main._overlay == null and not get_tree().paused, "Zweiter Druck bricht ab")
+	Game.journal.clear()
 	while Game.quests.active != null:
 		Game.quests.abandon()
+	Game.journal.clear()
 	await btn(JOY_BUTTON_RIGHT_STICK)
 	await btn(JOY_BUTTON_A)
 	await btn(JOY_BUTTON_A)

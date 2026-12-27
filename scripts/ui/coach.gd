@@ -20,6 +20,8 @@ static func advice(t: Truck) -> String:
 	var d := t.dt_train
 	var where: String = {"mud": "im Morast", "sand": "im Tiefsand", "hill": "am Steilhang"}.get(t.trial, "")
 	var gas := maxf(t.in_gas, t.in_brake)
+	if t.winch.attached and t.winch.target_body != null:
+		return ""                  # Bergung: Hinweise dazu gibt der Auftrag, Gas hilft hier nicht
 	if t.winch.attached:
 		return "Seil einziehen {reel_in} und ein wenig Gas dazu"
 	if not t.has_winch():
@@ -38,6 +40,25 @@ static func advice(t: Truck) -> String:
 	if t.trial == "hill":
 		return "Zurückrollen, gerade ansetzen und mit halbem Gas hinauf. Sonst hilft die Winde {winch}"
 	return "Winde an einen Baum oder rot-weißen Pfosten hängen {winch}, oder rückwärts in der eigenen Spur heraus"
+
+
+## Der Wagen zieht sich selbst zur Last statt umgekehrt: [warum, was dagegen hilft]
+static func slip_advice(t: Truck, load: Vector3) -> Array[String]:
+	var here := t.global_position
+	var far := maxf(WorldGen.flat_dist(here, load), 1.0)
+	var fall := (here.y - load.y) / far
+	var why := "Die Reifen halten hier nicht"
+	var fix := "von einer anderen Seite ziehen"
+	if t.trial == "mud" or t.world.surface_at(here.x, here.z) in [WorldGen.Surf.MUD, WorldGen.Surf.WATER]:
+		why = "Schlamm gibt keinen Halt"
+		fix = "20 m entfernt auf trockenem Boden neu ansetzen"
+	elif fall > 0.07:
+		why = "Die Last zieht dich bergab"
+		fix = "von einer flacheren Seite ziehen"
+	elif t.world.surface_at(here.x, here.z) == WorldGen.Surf.SAND:
+		why = "Sand gibt wenig Halt"
+		fix = "von Gras, Erde oder Piste aus ziehen"
+	return ["Du rutschst! %s" % why, "%s. Haken lösen {winch} und %s" % [why, fix]]
 
 
 func _process(dt: float) -> void:
