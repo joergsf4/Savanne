@@ -809,30 +809,30 @@ func _rest_wave(q: PackedFloat32Array) -> void:
 	q[S0] = s
 
 
-## Winken: Oberarm zur Seite und etwas nach vorn, Unterarm nach oben, Handfläche zum Gegenüber.
-## Der Unterarm pendelt aus dem Ellbogen, der Oberarm bleibt ruhig: Nahe der Waagerechten springen
-## die Drehwinkel der Schulter schon bei kleinen Bewegungen.
+## Winken: Der Ellbogen hängt locker schräg vor der Schulter, der Unterarm steht aufrecht und pendelt
+## seitlich, Handfläche zum Gegenüber. Das Pendeln kommt aus der Schulter, der Ellbogen allein würde
+## die Hand zum Gesicht ziehen.
 func _wave(q: PackedFloat32Array, i: int) -> void:
 	var t := _t * (9.0 if not _old else 7.0) + i * 1.3
-	var o := i * 3
 	var s := sin(t)
-	_raise(q, i, Vector3(0.84, -0.24, -0.40), Vector3(0.0, 1.0, -0.12))
-	q[EL + o] = 1.92 + s * (0.30 if not _old else 0.22)
-	q[V0 + i] = sin(t - 0.9) * (0.25 if i == 1 else -0.25)
+	_aim(q, i, Vector3(0.72, -0.56, -0.42), Vector3(0.10 + s * (0.34 if not _old else 0.24), 1.0, -0.16))
+	q[V0 + i] = sin(t - 0.9) * (0.22 if i == 1 else -0.22)
 	q[W0 + i] = 0.0
 	q[HX] = 0.06
 	q[ROLL] += s * 0.012 + (0.03 if i == 1 else -0.03)
 
 
-## Schulter so drehen, dass der Oberarm entlang u zeigt und der Ellbogen nach up hin beugt.
-## Gerechnet für den rechten Arm, der linke ist sein Spiegelbild.
-func _raise(q: PackedFloat32Array, i: int, u: Vector3, up: Vector3) -> void:
+## Arm so stellen, dass der Oberarm entlang u und der Unterarm entlang f zeigt.
+## Gerechnet für den rechten Arm, der linke ist sein Spiegelbild. u nicht waagerecht zur Seite: dort springen die Winkel.
+func _aim(q: PackedFloat32Array, i: int, u: Vector3, f: Vector3) -> void:
 	var y := -u.normalized()
-	var z := -(up - y * up.dot(y)).normalized()
-	var e := Basis(y.cross(z), y, z).get_euler()
+	f = f.normalized()
+	var z := -(f - y * f.dot(y)).normalized()
+	var e := Basis(y.cross(z), y, z).get_euler(EULER_ORDER_XZY)      # wie die Schulter in setup
 	q[AL + i * 3] = e.x
 	q[S0 + i] = e.y
 	q[ALZ + i * 3] = e.z
+	q[EL + i * 3] = acos(clampf(-y.dot(f), -1.0, 1.0))
 
 
 func _act_laugh(q: PackedFloat32Array) -> void:

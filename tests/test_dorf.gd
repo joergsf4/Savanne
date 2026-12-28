@@ -35,7 +35,40 @@ func run() -> void:
 			tight = minf(tight, st.clearance(q))
 	runner.check(tight > 1.15 and far < 24.0, "Spielstand in einem Gebäude: freier Platz höchstens %.0f m weiter" % far)
 	runner.check(tours > 0, "%d Reisegruppen unterwegs, Orte: %s" % [tours, kinds])
+	_wink()
 	Game.playing = false
+
+
+## Winken: Ellbogen seitlich unter der Schulter, Unterarm pendelt um die Senkrechte und kippt nie weg
+func _wink() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var tilt := 0.0
+	var off := 0.0
+	var sweep := 0.0
+	for who: Array in [["man", "", 1], ["elder", "stick", 0], ["boy", "", 1]]:
+		var f := Figure.new()
+		add_child(f)
+		f.setup(2, who[0])
+		f.global_position = cam.global_position + Vector3(0, 0, -3)
+		f.act = "wave"
+		f.hold(who[1], "")
+		var i: int = who[2]
+		var out := 1.0 if i == 1 else -1.0
+		var lo := INF
+		var hi := -INF
+		for n in 200:
+			f.tick(1.0 / 60.0, 0.0)
+			if n < 80:
+				continue
+			var u := -f._arm[i].basis.y
+			var d := -(f._arm[i].basis * f._fore[i].basis).y
+			off = maxf(off, u.angle_to(Vector3(0.72 * out, -0.56, -0.42)))
+			tilt = maxf(tilt, d.angle_to(Vector3.UP))
+			lo = minf(lo, d.x)
+			hi = maxf(hi, d.x)
+		sweep = maxf(sweep, hi - lo)
+		f.free()
+	runner.check(off < 0.05 and tilt < 0.5 and sweep > 0.4, "Winken: Unterarm höchstens %.0f Grad schräg, Oberarm ruhig" % rad_to_deg(tilt))
 
 
 func _sim(l: VillageLife, secs: float, each := Callable()) -> void:
