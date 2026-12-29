@@ -237,6 +237,7 @@ func _options(focus := 0) -> void:
 		_v.add_child(UiKit.label("Vollbild auf dem iPhone: in Safari auf Teilen und „Zum Home-Bildschirm“ tippen, dann von dort starten. Die App hat einen eigenen Spielstand.", 16))
 	for x in b:
 		_v.add_child(x)
+	_v.add_child(UiKit.label("Gangarten nach dem Bandai Namco Research Motiondataset 2, © 2022 Bandai Namco Research Inc., CC BY-NC 4.0, bearbeitet", 13))
 	b[focus].grab_focus()
 
 

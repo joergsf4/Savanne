@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p out/log
 touch out/.gdignore
-[ $# -eq 0 ] && set -- parse drive world quests game pad touch audio race fahrzeuge flotte piste hitch fauna dorf hof radio attract duo rast einstieg aufbau bruecke verkehr wegesrand schaden bergung
+[ $# -eq 0 ] && set -- parse drive world quests game pad touch audio race fahrzeuge flotte piste hitch fauna dorf hof radio attract duo rast einstieg aufbau bruecke verkehr wegesrand schaden bergung gangart steigen ellbogen wechsel
 godot --headless --path . --import >/dev/null 2>&1
 jobs=()
 export TEST_LIMIT=150      # unter Volllast läuft alles etwa halb so schnell
@@ -23,6 +23,8 @@ for t in "$@"; do
     wegesrand) for p in "plaetze 3" "plaetze 7" "plaetze 12" "ablauf 3" "ablauf 7" "ablauf 12" "motorrad 3" "regeln 3"; do jobs+=("wegesrand $p"); done ;;
     schaden) for p in gelaende motorrad safari pickup bus berge spiel; do jobs+=("schaden $p"); done ;;
     bergung) for p in bus auto; do jobs+=("bergung $p"); done ;;
+    gangart) for p in 3 kurven einsatz seil arbeit; do jobs+=("gangart $p"); done ;;
+    steigen) for k in gelaende motorrad safari pickup bus berge; do jobs+=("steigen $k"); done ;;
     dorf) for p in 3 7; do jobs+=("dorf $p"); done ;;
     *) jobs+=("$t") ;;
   esac
@@ -33,7 +35,8 @@ max=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 for j in "${jobs[@]}"; do
   while [ "$(jobs -rp | wc -l)" -ge "$max" ]; do sleep 0.2; done
   # shellcheck disable=SC2086
-  godot --headless --fixed-fps 60 --path . res://tests/runner.tscn -- $j >"out/log/$(echo "$j" | tr " /" "_-").txt" 2>&1 &
+  lim=$TEST_LIMIT; [ "$j" = attract ] && lim=300     # spielt alle Szenen durch
+  TEST_LIMIT=$lim godot --headless --fixed-fps 60 --path . res://tests/runner.tscn -- $j >"out/log/$(echo "$j" | tr " /" "_-").txt" 2>&1 &
 done
 wait
 bad=0

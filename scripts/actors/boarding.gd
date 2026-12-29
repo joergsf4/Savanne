@@ -5,6 +5,7 @@ extends Node3D
 ## Alle Punkte in Fahrzeugkoordinaten: x rechts, z nach hinten, y = 0 auf Höhe der Radmitten.
 
 const PACE := 2.3
+const RATE := 0.88            ## Tempo beim Übersteigen
 const G := -9.0               ## Platzhalter für „auf dem Boden“
 ## Je Einstieg: Tür (-1 keine), Seite, Standplatz davor, Tritte, Griff und Dachhöhe
 const PORTS := {
@@ -189,7 +190,7 @@ func _process(dt: float) -> void:
 			"climb":
 				if po.door >= 0:
 					want[po.door] = true
-				j.t += dt * j.dir
+				j.t += dt * j.dir * RATE
 				_pose(j, dt)
 				if j.dir > 0 and j.t >= j.tr.end or j.dir < 0 and j.t <= 0.0:
 					if t.bike and j.dir < 0:
@@ -199,7 +200,7 @@ func _process(dt: float) -> void:
 						_end(j)
 			"helmet":
 				# Nach der Fahrt den Helm absetzen
-				j.h -= dt * 1.5
+				j.h -= dt
 				_helmet(j, dt)
 				if j.h <= 0.0:
 					_end(j)
@@ -250,26 +251,35 @@ func _line_up(j: Dictionary, dt: float) -> bool:
 	var p: Person = j.p
 	var goal := _root(j, 0.0)
 	var d := goal.origin - p.global_position
-	var step := d.limit_length(dt * 1.6)
-	p.global_position += step
-	p.rotation.y = lerp_angle(p.rotation.y, goal.basis.get_euler().y, minf(dt * 9.0, 1.0))
-	if d.length() > 0.06:
-		p.figure.act = "idle"
-		p.figure.tick(dt, step.length() / maxf(dt, 0.001), Game.truck.global_position)
+	var to := goal.basis.get_euler().y
+	var off := absf(angle_difference(p.rotation.y, to))
+	p.rotation.y = rotate_toward(p.rotation.y, to, minf(off * 7.0 + 0.2, 4.5) * dt)
+	if d.length() > 0.02 or off > 0.04:
+		# Mit dem Schwung vom Herlaufen weitergehen und vor der Tür auslaufen
+		var v := 0.0
+		if d.length() > 0.02:
+			j.v = move_toward(float(j.get("v", p._v)), clampf(d.length() * 4.0, 0.25, 1.4), dt * 7.0)
+			v = j.v
+			p.global_position += d.limit_length(v * dt)
+		p.figure.act = "cuffed" if _cuffed(p) else "idle"
+		p.figure.tick(dt, v, Game.truck.global_position)
 		return false
 	if Game.truck.bike and j.h < 1.0:
-		j.h = minf(j.h + dt * 1.5, 1.0)
+		j.h = minf(j.h + dt, 1.0)
 		_helmet(j, dt)
 		return false
 	_pose(j, dt)
-	return absf(angle_difference(p.rotation.y, goal.basis.get_euler().y)) < 0.2
+	return true
 
 
 func _helmet(j: Dictionary, dt: float) -> void:
 	var f: Figure = j.p.figure
-	f.rig = {"k": smoothstep(0.2, 0.9, clampf(j.h, 0.0, 1.0))}
+	var h := clampf(j.h, 0.0, 1.0)
+	# Beim Absetzen greifen die Hände erst zu
+	f.rig = {"k": smoothstep(0.25, 0.92, h) if j.dir > 0 else smoothstep(0.12, 0.66, h)}
 	f.act = "helmet"
-	f.helmet(f.rig.k)
+	# Erst sichtbar, wenn die Hände davor sind
+	f.helmet(f.rig.k if h > (0.16 if j.dir > 0 else 0.03) else -1.0)
 	f.tick(dt, 0.0)
 
 
@@ -378,7 +388,7 @@ static func track(kind: String, spec: Dictionary, seat: int, size: float, kid: b
 		f = 1 - f
 	o.grip.append([0.0, 0.0])
 	o.grip.append([minf(t * 0.6, 0.35), 1.0])
-	o["in"].append([maxf(t - 0.12, 0.0), 0.0])
+	o["in"].append([maxf(t - 0.30, 0.0), 0.0])
 	o.sc.append([t, size])
 	o.yaw.append([t, face])
 	var let_go := t + 0.30
@@ -422,22 +432,24 @@ static func track(kind: String, spec: Dictionary, seat: int, size: float, kid: b
 			t = _plant(o, cur, t, f, q, 0.32, mid, 0.90)
 			f = 1 - f
 	# Hinsetzen: ein Fuß ist drin, die Hüfte dreht auf den Platz, der andere Fuß kommt nach
-	var rest: Array[Vector3] = [Vector3(sit.x - 0.10, floor_y, sit.z - 0.42), Vector3(sit.x + 0.10, floor_y, sit.z - 0.42)]
+	var rest: Array[Vector3] = [Vector3(sit.x - 0.10, floor_y, sit.z) + Folk.KNEE, Vector3(sit.x + 0.10, floor_y, sit.z) + Folk.KNEE]
 	if seat < 0:
 		rest = [Vector3(sit.x - 0.08, floor_y, sit.z - 0.47), Vector3(sit.x + 0.08, floor_y, sit.z - 0.45)]
 	var t0 := t
 	t = _plant(o, cur, t, f, rest[f], 0.38, mid, 0.86 if seat >= 0 else 0.45)
 	o.feet[1 - f].append([t + 0.06, cur[1 - f], 0.0])
-	o.feet[1 - f].append([t + 0.50, rest[1 - f], 0.10])
-	o.hip.append([t + 0.44, sit])
-	o.sit.append([t - 0.05, 0.0])
-	o.sit.append([t + 0.44, 1.0])
+	# Auf der Ladefläche erst den Fuß vorholen, dann hinsetzen, sonst faltet sich das Bein unter die Hüfte
+	var down := 0.44 if seat >= 0 else 0.62
+	o.feet[1 - f].append([t + (0.50 if seat >= 0 else 0.42), rest[1 - f], 0.10])
+	o.hip.append([t + down, sit])
+	o.sit.append([t + (-0.05 if seat >= 0 else 0.15), 0.0])
+	o.sit.append([t + down, 1.0])
 	o.yaw.append([t0 + 0.15, face])
 	o.yaw.append([t + 0.36, 0.0])
 	o.sc.append([t + 0.30, small])
 	o.grip.append([let_go, 1.0])
 	o.grip.append([let_go + 0.35, 0.0])
-	o.end = t + 0.58
+	o.end = t + down + 0.14
 	return o
 
 
@@ -525,7 +537,7 @@ func _pose(j: Dictionary, dt: float) -> void:
 		f.helmet(1.0)
 	var inv := root.affine_inverse() * car
 	# So weit vorbeugen, dass der Kopf unter dem Dach bleibt
-	var room := (float(tr.port.roof) - 0.05 - hip.y) / (0.84 * sc)
+	var room := (float(tr.port.roof) - 0.09 - hip.y) / (0.84 * sc)
 	var need := acos(clampf(room, 0.05, 1.0))
 	var inside: float = _at(tr["in"], t, 0.0)
 	var feet: Array[Vector3] = []
@@ -551,7 +563,11 @@ func _pose(j: Dictionary, dt: float) -> void:
 		var g := 1 if s > 0.0 else 0
 		hands[g] = inv * (tr.port.grip as Vector3) / sc
 		hold[g] = grip
-	f.rig = {"drop": 0.45 * sit, "sit": sit, "lean": maxf(lean, need * inside), "feet": feet, "tip": tip, "hands": hands, "grip": hold, "cuffed": _cuffed(p)}
+	lean = maxf(lean, need * inside)
+	# Nicht schneller bücken und aufrichten, als ein Rücken kann
+	j["lean"] = lean if dt <= 0.0 or not j.has("lean") else move_toward(j.lean, lean, dt * 3.0)
+	lean = j.lean
+	f.rig = {"drop": 0.45 * sit, "sit": sit, "lean": lean, "feet": feet, "tip": tip, "hands": hands, "grip": hold, "cuffed": _cuffed(p)}
 	f.act = "climb"
 	if dt > 0.0:
 		f.tick(dt, 0.0)

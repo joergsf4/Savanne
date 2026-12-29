@@ -460,7 +460,11 @@ func _spiel() -> void:
 	runner.check(Game.switch_car("bus") and truck.damage.empty(), "Umsteigen: der Bus ist heil")
 	await ticks(20)
 	runner.check(Game.switch_car("gelaende") and str(truck.damage.to_dict()) == was, "Zurück im verbeulten Wagen")
-	await ticks(20)
+	# Das Blech wird nach und nach verformt, je nach Last des Rechners über unterschiedlich viele Bilder
+	for i in 60:
+		await ticks(20)
+		if truck.model._work != null and truck.model._work._todo.is_empty():
+			break
 	runner.check(truck.model._work != null and truck.model._work._todo.is_empty(), "Beulen sind wieder zu sehen")
 	d2.from_dict(null, 40.0)
 	runner.check(d2.dents.is_empty() and d2.part.engine > 0.2 and d2.tyre.max() == 0.0, "Alter Spielstand: Verschleiß ohne Beulen")

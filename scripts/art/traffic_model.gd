@@ -14,6 +14,7 @@ var hull := Node3D.new()                ## wippt und legt sich in die Kurve
 var wheels: Array[MeshInstance3D] = []
 var r := 0.33
 var lamp_z := -2.1
+var _hub := Vector3.ZERO                ## Nabe des Lenkrads
 var _lamps: MeshInstance3D
 var _k := MeshKit.new()
 var _l := MeshKit.new()
@@ -36,15 +37,15 @@ func setup(k: String, sd: int) -> void:
 		"kombi":
 			_kombi(col, rng)
 			_roll(0.33, 0.20, 0.72, [-1.30, 1.28])
-			_folk(rng, [Vector3(-0.36, 0.62, 0.05), Vector3(0.36, 0.62, 0.05)], 1)
+			_folk(rng, [Vector3(-0.36, 0.62, 0.05), Vector3(0.36, 0.62, 0.05)], 1, 0.45)
 		"taxi":
 			_taxi(col, rng)
 			_roll(0.35, 0.22, 0.77, [-1.45, 1.35])
-			_folk(rng, [Vector3(-0.42, 0.92, -1.05), Vector3(0.42, 0.92, -1.05), Vector3(-0.42, 0.92, 0.05), Vector3(0.42, 0.92, 0.05), Vector3(0.42, 0.92, 1.05)], 3)
+			_folk(rng, [Vector3(-0.42, 0.92, -1.05), Vector3(0.42, 0.92, -1.05), Vector3(-0.42, 0.92, 0.05), Vector3(0.42, 0.92, 0.05), Vector3(0.42, 0.92, 1.05)], 3, 0.53)
 		"laster":
 			_laster(col, rng)
 			_roll(0.46, 0.27, 0.84, [-1.95, 1.55])
-			_folk(rng, [Vector3(-0.45, 1.18, -1.75), Vector3(0.45, 1.18, -1.75)], 1)
+			_folk(rng, [Vector3(-0.42, 1.18, -1.36), Vector3(0.45, 1.18, -1.36)], 1, 0.79)
 	hull.add_child(_k.instance())
 	_lamps = _l.instance()
 	if _lit == null:
@@ -67,11 +68,16 @@ func roll(way: float, steer: float) -> void:
 
 
 ## Fahrer immer, die übrigen Plätze nach Zufall
-func _folk(rng: RandomNumberGenerator, at: Array, least: int) -> void:
+func _folk(rng: RandomNumberGenerator, at: Array, least: int, ground: float) -> void:
 	for i in at.size():
 		if i >= least and rng.randf() < 0.45:
 			continue
-		var p := Models.bust(rng.randi() % 900 + 20)
+		# Der Fahrer greift ans Lenkrad
+		var rim: Array[Vector3] = []
+		if i == 0:
+			for h in Folk.grips(_hub, -0.42, 0.16):
+				rim.append(h - (at[i] as Vector3))
+		var p := Models.bust(rng.randi() % 900 + 20, "", ground - (at[i] as Vector3).y, rim)
 		p.position = at[i]
 		hull.add_child(p)
 
@@ -116,11 +122,28 @@ func _face(w: float, y: float, z: float, lamp_x: float, lamp_r: float, tail_z: f
 	_k.box(Vector3(0, y - 0.25, z - 0.08), Vector3(0.42, 0.11, 0.02), Color(0.94, 0.92, 0.86))
 
 
+## Hohler Aufbau: Bodenwanne, Block vorn und hinten, dazwischen dünne Türwände. at = Mitte, cut = Innenraum von z bis z
+func _tub(at: Vector3, size: Vector3, ch: float, cut: Vector2, floor_y: float, col: Color) -> void:
+	var y0 := at.y - size.y * 0.5
+	var y1 := at.y + size.y * 0.5
+	var z0 := at.z - size.z * 0.5
+	var z1 := at.z + size.z * 0.5
+	_k.bevel(Vector3(0, (y0 + floor_y) * 0.5, at.z), Vector3(size.x, floor_y - y0, size.z), minf(ch, (floor_y - y0) * 0.4), col)
+	for e: Vector2 in [Vector2(z0, cut.x), Vector2(cut.y, z1)]:
+		_k.bevel(Vector3(0, at.y, (e.x + e.y) * 0.5), Vector3(size.x, size.y, e.y - e.x), minf(ch, (e.y - e.x) * 0.4), col)
+	for s: float in [-1.0, 1.0]:
+		_k.bevel(Vector3(s * (size.x * 0.5 - 0.045), (y0 + 0.02 + y1) * 0.5, (cut.x + cut.y) * 0.5), Vector3(0.09, y1 - y0 - 0.02, cut.y - cut.x + ch * 2.2), 0.02, col)
+	_k.box(Vector3(0, floor_y + 0.005, (cut.x + cut.y) * 0.5), Vector3(size.x - 0.16, 0.02, cut.y - cut.x), DARK.lightened(0.04))
+
+
+func _cushion(at: Vector3, w: float, col: Color) -> void:
+	_k.bevel(at + Vector3(0, -0.10, -0.02), Vector3(w, 0.13, 0.50), 0.03, col.lightened(0.05))
+
+
 ## Offene Fensterreihe zwischen Gürtellinie und Dach: Säulen, Dach, dunkler Innenraum
 func _cabin(w: float, y0: float, y1: float, z0: float, z1: float, rake: float, posts: Array, col: Color, roof: Color) -> void:
 	var t := w * 0.5 - 0.09
 	var b := w * 0.5 - 0.03
-	_k.box(Vector3(0, y0 + 0.01, (z0 + z1) * 0.5), Vector3(w - 0.10, 0.04, z1 - z0), DARK)
 	_k.bevel(Vector3(0, y1, (z0 + rake + z1) * 0.5), Vector3(t * 2.0 + 0.06, 0.09, z1 - z0 - rake + 0.10), 0.03, roof)
 	for s: float in [-1.0, 1.0]:
 		_k.cyl(Vector3(s * b, y0, z0), Vector3(s * t, y1, z0 + rake), 0.040, 0.036, col, 5)
@@ -132,7 +155,10 @@ func _cabin(w: float, y0: float, y1: float, z0: float, z1: float, rake: float, p
 	# Heckscheibe
 	_k.quad(Vector3(-b, y0, z1), Vector3(b, y0, z1), Vector3(t, y1, z1 - 0.05), Vector3(-t, y1, z1 - 0.05), Color(0.20, 0.27, 0.30), Vector3(0, y0, z0))
 	# Lenkrad
-	_k.ring(Vector3(-0.38, y0 + 0.07, z0 + rake + 0.10), Vector3(0, 0.45, 1).normalized(), 0.16, 0.016, DARK, 12, 4)
+	_hub = Vector3(-0.38, y0 + 0.07, z0 + rake + 0.10)
+	_k.ring(_hub, Basis(Vector3.RIGHT, -0.42) * Vector3.BACK, 0.16, 0.016, DARK, 12, 4)
+	_k.cyl(_hub, _hub + Vector3(0, -0.09, -0.18), 0.03, 0.03, DARK, 6)
+	_k.box(_hub, Vector3(0.30, 0.03, 0.02), DARK, Vector3(-0.42, 0, 0))
 	_k.box(Vector3(0, y0 + 0.02, z0 + rake * 0.5 + 0.05), Vector3(w - 0.16, 0.16, 0.22), DARK.lightened(0.05))
 
 
@@ -145,13 +171,15 @@ func _flank(w: float, y: float, h: float, col: Color, seams: Array, grips: Array
 
 
 func _kombi(col: Color, rng: RandomNumberGenerator) -> void:
-	_k.bevel(Vector3(0, 0.60, 0), Vector3(1.62, 0.48, 4.1), 0.08, col)
+	_tub(Vector3(0, 0.60, 0), Vector3(1.62, 0.48, 4.1), 0.08, Vector2(-0.80, 1.22), 0.44, col)
 	_k.box(Vector3(0, 0.38, 0), Vector3(1.52, 0.12, 3.8), DARK)
 	_k.frustum(Vector3(0, 0.82, -1.42), Vector2(1.44, 1.16), Vector2(1.32, 1.02), 0.06, col.lightened(0.05))
 	_cabin(1.60, 0.84, 1.44, -0.84, 1.96, 0.46, [0.34, 1.16], col, col.lightened(0.14))
 	_flank(1.62, 0.62, 0.38, col, [-0.72, 0.34, 1.10], [0.20, 0.98])
 	for x: float in [-0.36, 0.36]:
 		_k.box(Vector3(x, 0.92, 0.32), Vector3(0.48, 0.46, 0.11), SEAT, Vector3(0.14, 0, 0))
+		_cushion(Vector3(x, 0.62, 0.05), 0.48, SEAT)
+	_cushion(Vector3(0, 0.66, 0.80), 1.30, SEAT)
 	_k.box(Vector3(0, 0.90, 1.05), Vector3(1.30, 0.42, 0.11), SEAT, Vector3(0.14, 0, 0))
 	_face(1.62, 0.66, -2.05, 0.60, 0.115, 2.05, 0.68)
 	for z: float in [-2.10, 2.10]:
@@ -180,7 +208,7 @@ func _bags(o: Vector3, size: Vector2, n: int, rng: RandomNumberGenerator) -> voi
 
 func _taxi(col: Color, rng: RandomNumberGenerator) -> void:
 	var band: Color = [Color(0.78, 0.26, 0.14), Color(0.16, 0.42, 0.50), Color(0.88, 0.60, 0.14)][rng.randi() % 3]
-	_k.bevel(Vector3(0, 0.78, 0), Vector3(1.76, 0.72, 4.6), 0.09, col)
+	_tub(Vector3(0, 0.78, 0), Vector3(1.76, 0.72, 4.6), 0.09, Vector2(-1.98, 1.62), 0.52, col)
 	_k.box(Vector3(0, 0.40, 0), Vector3(1.66, 0.12, 4.3), DARK)
 	_cabin(1.74, 1.13, 1.92, -2.02, 2.24, 0.42, [-0.72, 0.42, 1.36], col, col.lightened(0.10))
 	_flank(1.76, 0.78, 0.60, col, [-1.55, -0.72, 0.42], [-0.86, -0.50])
@@ -192,6 +220,7 @@ func _taxi(col: Color, rng: RandomNumberGenerator) -> void:
 	for z: float in [-0.70, 0.40, 1.40]:
 		for x: float in [-0.42, 0.42]:
 			_k.box(Vector3(x, 1.18, z), Vector3(0.58, 0.60, 0.11), SEAT.lerp(band, 0.35), Vector3(0.12, 0, 0))
+			_cushion(Vector3(x, 0.92, z - 0.35), 0.58, SEAT.lerp(band, 0.35))
 	_face(1.76, 0.80, -2.30, 0.66, 0.12, 2.30, 0.92)
 	for z: float in [-2.36, 2.36]:
 		_k.bevel(Vector3(0, 0.48, z), Vector3(1.76, 0.16, 0.13), 0.03, DARK.lightened(0.10))
@@ -217,10 +246,11 @@ func _laster(col: Color, rng: RandomNumberGenerator) -> void:
 	_k.box(Vector3(0, 0.70, -2.35), Vector3(1.80, 0.14, 1.20), DARK)
 	for s: float in [-1.0, 1.0]:
 		_k.frustum(Vector3(s * 0.79, 0.80, -2.15), Vector2(0.42, 1.40), Vector2(0.38, 0.95), 0.30, col.darkened(0.10))
-	_k.bevel(Vector3(0, 1.06, -1.42), Vector3(1.86, 0.78, 1.24), 0.06, col)
+	_tub(Vector3(0, 1.06, -1.42), Vector3(1.86, 0.78, 1.24), 0.06, Vector2(-1.94, -0.94), 0.78, col)
 	_cabin(1.84, 1.44, 2.14, -1.98, -0.84, 0.26, [], col, col.lightened(0.10))
 	_flank(1.86, 1.10, 0.60, col, [-1.92, -0.95], [-1.10])
 	_k.box(Vector3(0, 1.42, -1.20), Vector3(1.50, 0.62, 0.12), SEAT, Vector3(0.10, 0, 0))
+	_cushion(Vector3(0, 1.18, -1.36), 1.50, SEAT)
 	_face(1.90, 0.98, -2.90, 0.50, 0.12, 2.92, 0.80)
 	_k.bevel(Vector3(0, 0.60, -2.98), Vector3(1.90, 0.20, 0.14), 0.03, TRIM.darkened(0.15))
 	_k.cyl(Vector3(0.86, 1.0, -0.72), Vector3(0.86, 2.45, -0.72), 0.05, 0.05, DARK.lightened(0.1), 7)

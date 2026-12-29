@@ -2,6 +2,9 @@ class_name Person
 extends Node3D
 ## Einzelne Figur mit einfachem Verhalten: steht, winkt dem Geländewagen, geht zu einem Punkt.
 
+## Haltungen mit Blickziel: erst umdrehen, dann einnehmen
+const AIMED := ["photo", "kneel_photo", "spy", "survey", "point", "selfie", "look_out"]
+
 var always_wave := false
 var hands_up := false
 var grim := false             ## winkt niemandem
@@ -45,6 +48,21 @@ func walking() -> bool:
 	return _goal != Vector3.INF
 
 
+## Schaut schon ungefähr dorthin, wo es etwas zu sehen gibt
+func facing() -> bool:
+	return watch == Vector3.INF or absf(angle_difference(rotation.y, _yaw(watch - global_position))) < 0.6
+
+
+func _yaw(d: Vector3) -> float:
+	return atan2(-d.x, -d.z)
+
+
+## Weich drehen; wer kniet oder sitzt, dreht sich nicht
+func _face(to: float, top: float, dt: float) -> void:
+	if not figure.low():
+		rotation.y = rotate_toward(rotation.y, to, minf(absf(angle_difference(rotation.y, to)) * 7.0, top) * dt)
+
+
 ## Richtung zum Ziel, um Autos und Feuer herum statt hindurch
 func _way(d: Vector3) -> Vector3:
 	var p := Vector2(global_position.x, global_position.z)
@@ -76,6 +94,7 @@ func _way(d: Vector3) -> Vector3:
 
 func _process(dt: float) -> void:
 	var v := 0.0
+	var rise := false
 	if _place != null:
 		_gone -= dt
 		if _gone <= 0.0 or not walking() or WorldGen.flat_dist(global_position, _goal) < 0.6:
@@ -87,18 +106,24 @@ func _process(dt: float) -> void:
 		if d.length() < 0.3:
 			_goal = Vector3.INF
 		else:
-			_v = move_toward(_v, minf(pace, maxf(d.length() * 3.0, 0.6)), dt * 7.0)
-			v = _v
 			var w := _way(d)
+			var off := absf(angle_difference(rotation.y, _yaw(w)))
+			if _v == 0.0 and (figure.low() or off > 0.6):
+				# Erst aufstehen und umdrehen, dann losgehen
+				rise = figure.low()
+				_face(_yaw(w), 5.0, dt)
+				w = Vector3.ZERO
+			else:
+				_v = move_toward(_v, minf(pace * clampf(0.65 + 0.55 * cos(off), 0.25, 1.0), maxf(d.length() * 3.0, 0.6)), dt * 7.0)
+				_face(_yaw(w), 8.0, dt)
+			v = _v
 			var q := global_position + w * minf(v * dt, d.length())
 			if _place != null:
 				q += _place.push(q, 0.3)
 			var deck := Game.world.deck_at(q.x, q.z)
 			global_position = Vector3(q.x, deck, q.z) if deck > -INF and global_position.y > deck - 1.0 else Game.world.ground(q.x, q.z)
-			rotation.y = lerp_angle(rotation.y, atan2(-w.x, -w.z), minf(dt * 8.0, 1.0))
 	elif watch != Vector3.INF:
-		var d := watch - global_position
-		rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), minf(dt * 6.0, 1.0))
+		_face(_yaw(watch - global_position), 4.5, dt)
 	if v == 0.0:
 		_v = 0.0
 	var tr := Game.truck
@@ -111,5 +136,7 @@ func _process(dt: float) -> void:
 			focus = tr.global_position + Vector3(0, 0.7, 0)
 	if pose != "":
 		focus = Vector3.INF
-	figure.act = pose if pose != "" else "surrender" if hands_up else ("wave" if near and not grim and v == 0.0 else "idle")
+	figure.act = "jubel" if pose == "cheer" and not figure.sp.kid else pose if pose != "" else "surrender" if hands_up else ("wave" if near and not grim and v == 0.0 else "idle")
+	if rise and pose != "cuffed" or pose in AIMED and v == 0.0 and not facing():
+		figure.act = "idle"
 	figure.tick(minf(dt, 0.1), v, focus)

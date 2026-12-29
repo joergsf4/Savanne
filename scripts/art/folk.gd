@@ -3,6 +3,7 @@ extends RefCounted
 ## Baukasten für Menschen: Körper mit Gelenken, Kleidung, Frisuren und Handwerkszeug.
 
 const HIP := 0.90
+const KNEE := Vector3(0, 0.07, -0.33)       ## Füße im Sitzen: über dem Wagenboden und vor der Hüfte, damit die Oberschenkel auf dem Polster liegen
 const THIGH := 0.42
 const SHIN := 0.44
 const UPPER := 0.27
@@ -647,6 +648,8 @@ static func _wear(k: MeshKit, tr: Array, role: String, i: int, a: Color, b: Colo
 			for sx: float in [-1.0, 1.0]:
 				_strap(k, tr, [Vector3(sx * .088, 1.27, .014), Vector3(sx * .088, 1.33, .014), Vector3(sx * .086, 1.375, .014)], .030, vest)
 				_strap(k, tr, [Vector3(sx * .088, 1.27, .014), Vector3(sx * .088, 1.33, .014), Vector3(sx * .086, 1.375, .014)], .030, vest, true)
+				# Träger über die Schulter
+				k.box(Vector3(sx * .090, 1.396, .035), Vector3(.062, .014, .150), vest, Vector3(-.12, 0, sx * -.35))
 		"mechanic":
 			# Latzhose
 			_strap(k, tr, [Vector3(0, .975, .095), Vector3(0, 1.10, .092), Vector3(0, 1.20, .080)], .009, pants.darkened(.16))
@@ -727,10 +730,7 @@ static func prop(kind: String) -> Mesh:
 		"hardhat":
 			var hy := Color(0.98, 0.80, 0.14)
 			k.jitter = 0.0
-			k.blob(Vector3(0, 0.165, 0.015), Vector3(0.142, 0.128, 0.160), hy, 14, 8, 0.0)
-			k.cyl(Vector3(0, 0.170, 0.012), Vector3(0, 0.182, 0.012), 0.162, 0.150, hy.darkened(.08), 14)
-			k.box(Vector3(0, 0.174, -0.158), Vector3(0.19, 0.014, 0.10), hy.darkened(.05), Vector3(-.12, 0, 0))
-			k.box(Vector3(0, 0.292, 0.015), Vector3(0.035, 0.018, 0.22), hy.lightened(.1))
+			_hardhat(k, hy)
 		"plan":
 			k.box(Vector3(0, .02, -.02), Vector3(.40, .012, .29), Color(0.34, 0.52, 0.74), Vector3(.5, 0, 0))
 			for i in 3:
@@ -775,32 +775,76 @@ static func prop(kind: String) -> Mesh:
 	return _props[kind]
 
 
-## Sitzender Oberkörper für Fahrer und Mitfahrer, Sitzfläche im Nullpunkt
-static func bust(sd: int, role := "") -> MeshInstance3D:
+## Wo linke und rechte Hand ein Lenkrad halten: at = Nabe, tilt = Neigung um die Querachse, r = Radius
+static func grips(at: Vector3, tilt: float, r: float) -> Array[Vector3]:
+	var b := Basis(Vector3.RIGHT, tilt)
+	return [at + b * Vector3(-0.95, -0.31, 0) * r, at + b * Vector3(0.95, -0.31, 0) * r]
+
+
+## Sitzend, für Fahrer und Mitfahrer, Sitzfläche im Nullpunkt.
+## floor_y = Boden unter der Sitzfläche (0 = ohne Beine), rim = Lenkrad, wo linke und rechte Hand zufassen
+static func bust(sd: int, role := "", floor_y := 0.0, rim: Array[Vector3] = []) -> MeshInstance3D:
 	var sp := spec(sd, role)
 	var k := MeshKit.new()
-	var glob := {"": Transform3D(Basis.from_scale(Vector3.ONE * (0.72 if not sp.kid else 0.60)), Vector3(0, -HIP * (0.72 if not sp.kid else 0.60) + 0.02, 0))}
+	var sc := 0.72 if not sp.kid else 0.60
+	var root := Transform3D(Basis.from_scale(Vector3.ONE * sc), Vector3(0, -HIP * sc + 0.02, 0))
+	var lean := 0.0
+	var stretch := 1.0
+	if not rim.is_empty():
+		# Vorrutschen und vorbeugen, bis die Hände ans Lenkrad reichen
+		var arm := (UPPER + FORE + 0.05) * sc
+		var far := 0.0
+		for i in 11:
+			lean = i * 0.022
+			root.origin.z = -i * 0.012
+			var sh := Vector3(0.17 * sc, 0.02, root.origin.z) + Vector3(0, 0.50 * sc, 0).rotated(Vector3.RIGHT, -lean)
+			far = sh.distance_to(rim[1])
+			if far < arm * 0.95:
+				break
+		stretch = clampf(far / (arm * 0.97), 1.0, 1.14)
+	var glob := {"": root}
+	var hip := Vector3(0, 0.02, root.origin.z)
 	for p: Dictionary in sp.parts:
 		var n: String = p.n
-		var r := Vector3.ZERO
-		var s := 1.0
-		if n.begins_with("Arm"):
-			r = Vector3(0.65, 0, 0.10 if n == "Arm1" else -0.10)
-		elif n.begins_with("Fore"):
-			r = Vector3(0.95, 0, 0)
+		var i := n.right(1).to_int()
+		var side := -1.0 if i == 0 else 1.0
+		var t: Transform3D = glob[p.p] * Transform3D(Basis.IDENTITY, p.at)
+		if n == "Body" and lean > 0.0:
+			t = Transform3D(Basis(Vector3.RIGHT, -lean) * t.basis, hip + (t.origin - hip).rotated(Vector3.RIGHT, -lean))
 		elif n == "Head":
-			s = 1.06
-		var t: Transform3D = glob[p.p] * Transform3D(Basis.from_euler(r).scaled(Vector3.ONE * s), p.at)
+			t.basis = Basis(Vector3.RIGHT, lean * 0.7) * t.basis * Basis.from_scale(Vector3.ONE * 1.06)
+		elif n.begins_with("Arm"):
+			if rim.is_empty():
+				t.basis *= Basis.from_euler(Vector3(0.65, 0, 0.10 * side))
+			else:
+				var g := rim[i] + Vector3(side * 0.01, 0.0, 0.045 * sc)      # Handballen, nicht Handgelenk
+				var u := sc * stretch
+				var two := _two(t.origin, g, UPPER * u, (FORE + 0.05) * u, Vector3(side * 0.6, -1.0, 0.1), u)
+				t.basis = two[0]
+				glob["_fore%d" % i] = two[1]
+		elif n.begins_with("Fore"):
+			t.basis = glob["_fore%d" % i] if not rim.is_empty() else t.basis * Basis.from_euler(Vector3(0.95, 0, 0))
+		elif n.begins_with("Leg") and floor_y < 0.0:
+			# Fahrer und wer tief sitzt, streckt die Beine nach vorn
+			var far := not rim.is_empty() or floor_y > -0.25
+			var g := Vector3(side * (0.12 if far else 0.10), floor_y + (HIP - THIGH - SHIN) * sc + (0.0 if far else KNEE.y), -0.50 if far else KNEE.z)
+			var two := _two(t.origin, g, THIGH * sc, SHIN * sc, Vector3(side * 0.12, 1.0, -0.6), sc)
+			t.basis = two[0]
+			glob["_shin%d" % i] = two[1]
+		elif n.begins_with("Shin") and floor_y < 0.0:
+			t.basis = glob["_shin%d" % i]
+		elif n.begins_with("Foot"):
+			t.basis = Basis.from_scale(Vector3.ONE * sc)
 		glob[n] = t
-		if n.begins_with("Leg") or n.begins_with("Shin") or n.begins_with("Foot") or n == "Skirt" or p.get("hidden", false):
+		if floor_y >= 0.0 and (n.begins_with("Leg") or n.begins_with("Shin") or n.begins_with("Foot")) or n == "Skirt" or p.get("hidden", false):
 			continue
 		var a := (p.mesh as ArrayMesh).surface_get_arrays(0)
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 		k.c.append_array(a[Mesh.ARRAY_COLOR] as PackedColorArray)
-		for i in v.size():
-			k.v.append(t * v[i])
-			k.n.append((t.basis * nn[i]).normalized())
+		for j in v.size():
+			k.v.append(t * v[j])
+			k.n.append((t.basis * nn[j]).normalized())
 	if role in ["engineer", "builder"]:
 		var hat := (prop("hardhat") as ArrayMesh).surface_get_arrays(0)
 		var t: Transform3D = glob["Head"]
@@ -809,6 +853,17 @@ static func bust(sd: int, role := "") -> MeshInstance3D:
 			k.n.append((t.basis * (hat[Mesh.ARRAY_NORMAL][i] as Vector3)).normalized())
 		k.c.append_array(hat[Mesh.ARRAY_COLOR] as PackedColorArray)
 	return k.instance()
+
+
+## Zwei Knochen von o zum Ziel, das Gelenk dazwischen zeigt nach pole
+static func _two(o: Vector3, goal: Vector3, a: float, b: float, pole: Vector3, s: float) -> Array[Basis]:
+	var d := goal - o
+	var l := clampf(d.length(), absf(a - b) + 0.02, (a + b) * 0.995)
+	d = d.normalized()
+	pole = (pole - d * pole.dot(d)).normalized()
+	var ca := (a * a + l * l - b * b) / (2.0 * a * l)
+	var mid := o + d * a * ca + pole * a * sqrt(maxf(1.0 - ca * ca, 0.0))
+	return [_bone(o, mid, s), _bone(mid, o + d * l, s)]
 
 
 ## Sitzt rittlings auf dem Motorrad: Hüfte, Vorlage, Griffpunkte der Hände und Rasten der Füße, mit Helm
@@ -839,15 +894,9 @@ static func ride(sd: int, role: String, hip: Vector3, lean: float, hands: Array,
 			var b := (FORE if arm else SHIN) * s
 			if not arm:
 				goal.y += (HIP - THIGH - SHIN) * s
-			var d := goal - t.origin
-			var l := clampf(d.length(), absf(a - b) + 0.02, (a + b) * 0.995)
-			d = d.normalized()
-			var pole := (Vector3(side * 0.8, -0.6, 0.5) if arm else Vector3(side * 0.35, 0.8, -1.0))
-			pole = (pole - d * pole.dot(d)).normalized()
-			var ca := (a * a + l * l - b * b) / (2.0 * a * l)
-			var mid := t.origin + d * a * ca + pole * a * sqrt(maxf(1.0 - ca * ca, 0.0))
-			t.basis = _bone(t.origin, mid, s)
-			glob["%s%d" % ["_fore" if arm else "_shin", i]] = _bone(mid, t.origin + d * l, s)
+			var two := _two(t.origin, goal, a, b, Vector3(side * 0.8, -0.6, 0.5) if arm else Vector3(side * 0.35, 0.8, -1.0), s)
+			t.basis = two[0]
+			glob["%s%d" % ["_fore" if arm else "_shin", i]] = two[1]
 		elif n.begins_with("Fore"):
 			t.basis = glob["_fore" + n.right(1)]
 		elif n.begins_with("Shin"):
@@ -867,6 +916,52 @@ static func ride(sd: int, role: String, hip: Vector3, lean: float, hands: Array,
 	k.xf = glob["Head"]
 	_helmet(k, helmet)
 	return k.instance()
+
+
+## Bauhelm: glatte Kuppel dicht am Kopf, kurzer Schirm nur vorn, sonst bloß eine schmale Regenkante, drei Rippen
+static func _hardhat(k: MeshKit, c: Color) -> void:
+	const N := 24
+	const UP := 7
+	var mid := Vector3(0, .185, .010)
+	var rim: Array[Vector3] = []          # Unterkante der Kuppel
+	var lip: Array[Vector3] = []          # Regenkante und Schirm
+	var g: Array = []
+	for s in N:
+		var an := TAU * s / N             # 0 = vorn
+		var d := Vector3(sin(an), 0, -cos(an))
+		var y := .189 - .024 * (1.0 - cos(an)) * .5      # Stirn frei, hinten etwas tiefer
+		var col: Array[Vector3] = []
+		for r in UP + 1:
+			var t := float(r) / UP * PI * .5
+			var w := pow(cos(t), .80) if r < UP else 0.0
+			col.append(Vector3(d.x * .113 * w, y + (.302 - y) * sin(t), .010 + d.z * .133 * w))
+		g.append(col)
+		rim.append(col[0])
+		var f := maxf(cos(an), 0.0)
+		var out := .008 + .050 * smoothstep(.35, .95, f)
+		lip.append(col[0] + d * out + Vector3(0, -.004 - .010 * smoothstep(.35, .95, f), 0))
+	var th := Vector3(0, -.006, 0)
+	for s in N:
+		var n := (s + 1) % N
+		for r in UP:
+			if r == UP - 1:
+				k.tri(g[s][r], g[n][r], g[s][UP], c, mid)
+			else:
+				k.quad(g[s][r], g[n][r], g[n][r + 1], g[s][r + 1], c, mid)
+		var o := (lip[s] + lip[n]) * .5 - mid
+		k.quad_n(rim[s], rim[n], lip[n], lip[s], c.darkened(.04), Vector3.UP)
+		k.quad_n(lip[s], lip[n], lip[n] + th, lip[s] + th, c.darkened(.10), Vector3(o.x, 0, o.z))
+		k.quad_n(rim[s] * Vector3(.86, 1, .86) + th, rim[n] * Vector3(.86, 1, .86) + th, lip[n] + th, lip[s] + th, c.darkened(.35), Vector3.DOWN)
+	for x: float in [-.034, 0.0, .034]:
+		# Rippen von der Stirn bis zum Nacken
+		var p: Array[Vector3] = []
+		var rr: Array[float] = []
+		for i in 11:
+			var t := lerpf(.42, PI - .42, i / 10.0)
+			var w := pow(maxf(sin(t), .001), .80)
+			p.append(Vector3(x, .178 + .123 * w * (1.0 - absf(x) * 1.1), .010 - cos(t) / maxf(absf(cos(t)), .001) * .133 * pow(absf(cos(t)), .80)))
+			rr.append((.009 if x == 0.0 else .006) * (.4 if i in [0, 10] else 1.0))
+		limb(k, p, rr, 6, c.lightened(.10))
 
 
 static func _helmet(k: MeshKit, helmet: Color) -> void:

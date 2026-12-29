@@ -631,7 +631,8 @@ func _fire_seat(p: Dictionary) -> Vector3:
 	var i: int = p.seat
 	# Vier tanzen innen, die anderen sitzen im Kreis
 	if i % 5 == 4:
-		var a := _t * 0.35 + (i / 5) * TAU / 3.0
+		# Alle Viertelminute geht jeder zu Fuß einen Platz weiter
+		var a := floorf(_t / 15.0 + i * 0.07) * TAU / 6.0 + (i / 5) * TAU / 3.0
 		return _beside(_fire, a, 1.75)
 	return _beside(_fire, TAU * i / 18.0 + 0.1, 2.85 + 0.55 * (i % 2))
 
@@ -672,10 +673,12 @@ func _tour_spot(p: Dictionary) -> Vector3:
 	return q + place.push(q, 0.35)
 
 
-func _put(p: Dictionary) -> void:
+func _put(p: Dictionary, dt := 0.0) -> void:
 	var f: Figure = p.f
 	var s := f.scale
-	f.transform = Transform3D(Basis(Vector3.UP, p.yaw), p.pos)
+	# Auch wer schlagartig woanders hinwill, dreht sich dorthin
+	p["show"] = rotate_toward(p.get("show", p.yaw), p.yaw, dt * 11.0) if dt > 0.0 else p.yaw
+	f.transform = Transform3D(Basis(Vector3.UP, p.show), p.pos)
 	f.scale = s
 
 
@@ -758,10 +761,11 @@ func _play(dt: float, tr: Truck) -> void:
 		_ball_step(dt, tr)
 	if _rope_at != Vector3.INF:
 		_rope_ph = fposmod(_rope_ph + dt * TAU * 1.05, TAU)
-		_rope.transform = Transform3D(Basis(Vector3.RIGHT, _rope_ph).scaled_local(Vector3(1.32, 0.66, 0.66)), _rope_at + Vector3(0, 0.70, 0))
+		# Die Enden kreisen mit den Händen der beiden, die schwingen
+		_rope.transform = Transform3D(Basis(Vector3.RIGHT, _rope_ph).scaled_local(Vector3(1.32, 0.585, 0.585)), _rope_at + _rope_end(0.0))
 		var ready := 0
 		for p in folk:
-			if p.job == "rope" and p.greet <= 0.0 and WorldGen.flat_dist(p.pos, _rope_spot(p.seat)) < 0.35:
+			if p.job == "rope" and p.greet <= 0.0 and WorldGen.flat_dist(p.pos, _rope_spot(p.seat)) < 0.35 and p.v == 0.0 and (int(p.seat) == 2 or _facing(p, _rope_at)):
 				ready += 1
 		_rope.visible = ready == 3
 	_tag_wait = maxf(_tag_wait - dt, 0.0)
@@ -863,7 +867,7 @@ func _live(p: Dictionary, dt: float, tr: Truck) -> void:
 		f.act = "idle"
 		p.erase("path")
 		_go(p, pos + flee * 3.0, 4.6, dt, true)
-		_put(p)
+		_put(p, dt)
 		f.tick(dt, p.v, focus)
 		return
 	# Kinder rennen herbei und winken, wenn jemand langsam ins Dorf fährt
@@ -888,7 +892,7 @@ func _live(p: Dictionary, dt: float, tr: Truck) -> void:
 			f.jump = absf(sin(_t * 6.5 + int(p.n))) * 0.16 if int(p.n) % 3 == 0 else 0.0
 		else:
 			_go(p, at, 3.6, dt)
-		_put(p)
+		_put(p, dt)
 		f.tick(dt, p.v, focus)
 		return
 	if _part != DAY:
@@ -910,14 +914,20 @@ func _live(p: Dictionary, dt: float, tr: Truck) -> void:
 				_work(p, dt, d, focus)
 				if focus != Vector3.INF and f.act in ["pound", "hoe", "stir", "draw", "hammer", "weave", "hang"] and d > 9.0:
 					focus = Vector3.INF
-	_put(p)
+	_put(p, dt)
 	f.tick(dt, p.v, focus)
 
 
 func _turn(p: Dictionary, to: Vector3, dt: float) -> void:
 	var d := to - (p.pos as Vector3)
 	if absf(d.x) + absf(d.z) > 0.05:
-		p.yaw = rotate_toward(p.yaw, atan2(-d.x, -d.z), dt * 4.5)
+		p.yaw = rotate_toward(p.yaw, atan2(-d.x, -d.z), dt * 3.6)
+
+
+## Schon hingedreht? Erst dann hinsetzen oder mit der Arbeit anfangen
+func _facing(p: Dictionary, to: Vector3) -> bool:
+	var d := to - (p.pos as Vector3)
+	return absf(d.x) + absf(d.z) <= 0.05 or absf(angle_difference(p.yaw, atan2(-d.x, -d.z))) < 0.15
 
 
 ## Begehbare Felder des Ortes; gesperrt ist nur, was an Gebäude grenzt.
@@ -1024,6 +1034,8 @@ func _go(p: Dictionary, to: Vector3, speed: float, dt: float, direct := false) -
 		p.v = 0.0
 		p.stuck = 0.0
 		return true
+	if not direct and p.v == 0.0 and (p.f as Figure).low():
+		return false                             # erst aufstehen
 	var dir := d / l
 	if not direct and l > 1.0 and (p.job not in ["ball", "tag"] or p.greet > 0.0 or _part != DAY):
 		var w := _way(p, to, dt) - pos
@@ -1038,6 +1050,14 @@ func _go(p: Dictionary, to: Vector3, speed: float, dt: float, direct := false) -
 			if absf(side) > 0.25:
 				p.side = signf(side)
 			dir = (dir + tan * float(p.side) * 1.6 + n.normalized() * 0.35).normalized()
+	if not direct and p.v == 0.0 and absf(angle_difference(p.yaw, atan2(-dir.x, -dir.z))) > 0.5:
+		# Aus dem Stand erst umdrehen, dann losgehen
+		p.yaw = rotate_toward(p.yaw, atan2(-dir.x, -dir.z), dt * (4.0 if speed < 2.0 else 6.5))
+		p.stuck = float(p.stuck) + dt
+		return false
+	if not direct:
+		# In die Kurve langsamer, beim Umdrehen fast stehen
+		speed *= clampf(0.65 + 0.55 * cos(angle_difference(p.yaw, atan2(-dir.x, -dir.z))), 0.2, 1.0)
 	p.v = move_toward(p.v, minf(speed, maxf(l * 2.5, 0.35)), dt * 6.0)
 	p.yaw = rotate_toward(p.yaw, atan2(-dir.x, -dir.z), dt * (6.5 if speed < 2.0 else 9.0))
 	pos += dir * minf(float(p.v) * dt, l)
@@ -1063,7 +1083,7 @@ func _work(p: Dictionary, dt: float, d: float, _focus: Vector3) -> void:
 	p.stuck = 0.0
 	_turn(p, s.face, dt)
 	f.hold(s.hand, s.head)
-	f.act = s.act
+	f.act = s.act if f.act == s.act or _facing(p, s.face) else "idle"
 	if s.act == "pound":
 		_pound_at = p.pos
 		f.phase = _pound + (PI if int(p.n) % 2 == 0 else 0.0)
@@ -1106,16 +1126,25 @@ func _kick_about(p: Dictionary, dt: float) -> void:
 	if best == p:
 		var goal := _pitch + _pitch_x * (5.6 if int(p.n) % 2 == 0 else -5.6)
 		if WorldGen.flat_dist(pos, _bp) < 0.55 and _bp.y < pos.y + 0.7:
-			var aim := goal
-			if _rng.randf() < 0.6:
-				for q in folk:
-					if q.job == "ball" and q != p and int(q.n) % 2 == int(p.n) % 2:
-						aim = q.pos
-			var k := aim - _bp
-			k.y = 0.0
-			k = k.normalized().rotated(Vector3.UP, _rng.randf_range(-0.38, 0.38))
-			_bv = k * _rng.randf_range(4.2, 6.8) + Vector3(0, _rng.randf_range(0.6, 2.2), 0)
-			p.yaw = atan2(-k.x, -k.z)
+			if not p.has("aim"):
+				var aim := goal
+				if _rng.randf() < 0.6:
+					for q in folk:
+						if q.job == "ball" and q != p and int(q.n) % 2 == int(p.n) % 2:
+							aim = q.pos
+				var k := aim - _bp
+				k.y = 0.0
+				p["aim"] = k.normalized().rotated(Vector3.UP, _rng.randf_range(-0.38, 0.38))
+			var to: Vector3 = p.aim
+			if absf(angle_difference(p.yaw, atan2(-to.x, -to.z))) > 0.6:
+				# Ball stoppen und erst in Schussrichtung drehen
+				_bv = Vector3.ZERO
+				p.v = 0.0
+				p.yaw = rotate_toward(p.yaw, atan2(-to.x, -to.z), dt * 6.5)
+				return
+			p.erase("aim")
+			_bv = to * _rng.randf_range(4.2, 6.8) + Vector3(0, _rng.randf_range(0.6, 2.2), 0)
+			p.yaw = atan2(-to.x, -to.z)
 			p.kick = 0.9
 			return
 		_go(p, _bp + _bv * 0.25, 3.5, dt)
@@ -1169,6 +1198,10 @@ func _catch(p: Dictionary, dt: float) -> void:
 	_go(p, pos + dir.normalized() * 2.5, 3.4, dt)
 
 
+func _rope_end(x: float) -> Vector3:
+	return Vector3(x, 0.70, 0) + Basis(Vector3.RIGHT, _rope_ph) * Vector3(0, -0.085, 0)
+
+
 func _skip(p: Dictionary, dt: float) -> void:
 	var f: Figure = p.f
 	f.hold()
@@ -1183,13 +1216,14 @@ func _skip(p: Dictionary, dt: float) -> void:
 		if _rope.visible:
 			f.act = "turn_rope"
 			f.phase = _rope_ph + PI * 0.5
+			f.rig = {"rope": _rope_at + _rope_end(1.32 if p.pos.x > _rope_at.x else -1.32)}
 	else:
 		_turn(p, _rope_at + Vector3(0, 0, -3), dt)
 		if _rope.visible:
 			f.act = "skip"
 			# In der Luft, während das Seil unten durchläuft
-			var x := wrapf(_rope_ph, -PI, PI) / 1.25
-			f.jump = maxf(1.0 - x * x, 0.0) * 0.34
+			var x := wrapf(_rope_ph, -PI, PI) / 1.35
+			f.jump = maxf(1.0 - x * x, 0.0) * 0.44
 		p.t = float(p.t) - dt
 		if p.t <= 0.0:
 			# Platztausch: der Nächste darf springen
@@ -1247,7 +1281,7 @@ func _sightsee(p: Dictionary, dt: float, tr: Truck, focus: Vector3) -> Vector3:
 	p.t = float(p.t) - dt
 	if p.t <= 0.0:
 		p.t = _rng.randf_range(3.0, 7.0)
-		var acts: Array = ["point", "talk", "talk", "idle"] if guide else (["photo", "photo", "kneel_photo", "idle", "talk"] if f.hand == "camera" else ["selfie", "point", "idle", "laugh"])
+		var acts: Array = ["point", "talk", "talk", "idle"] if guide else (["photo", "photo", "kneel_photo", "look_out", "talk"] if f.hand == "camera" else ["selfie", "scroll", "look_out", "idle", "laugh"])
 		p.act = acts[_rng.randi() % acts.size()]
 	if p.act == "selfie":
 		_turn(p, (p.pos as Vector3) * 2.0 - look, dt)
@@ -1256,6 +1290,8 @@ func _sightsee(p: Dictionary, dt: float, tr: Truck, focus: Vector3) -> Vector3:
 		return Vector3.INF
 	_turn(p, look, dt)
 	f.act = p.act
+	if p.act in ["look_out", "scroll"]:
+		f.hold("phone" if p.act == "scroll" else "")
 	if p.act in ["photo", "kneel_photo"] and _rng.randf() < dt * 0.35:
 		_flash.position = (p.pos as Vector3) + Vector3(0, 1.5, 0) + (look - (p.pos as Vector3)).normalized() * 0.4
 		_flash.light_energy = 3.5
@@ -1287,9 +1323,10 @@ func _rest(p: Dictionary, dt: float, focus: Vector3) -> void:
 		return
 	p.v = 0.0
 	_turn(p, _fire, dt)
-	if dancer:
+	if not _facing(p, _fire):
+		pass                                     # erst hindrehen, dann hinsetzen
+	elif dancer:
 		f.act = "dance"
-		p.pos = at
 	elif i % 9 == 0:
 		f.act = "drum"
 	elif i % 9 == 3:

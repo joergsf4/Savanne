@@ -239,8 +239,13 @@ func _dress() -> void:
 	_shown = -1
 	model.steering.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	fit_rack()
-	driver = model.rider() if bike else Models.bust(4)
-	if not bike:
+	if bike:
+		driver = model.rider()
+	else:
+		var rim: Array[Vector3] = []
+		for h in model.rim():
+			rim.append(h - (spec.driver as Vector3))
+		driver = Models.bust(4, "", _footwell(), rim)
 		driver.position = spec.driver
 	_part(driver)
 	for i in 4:
@@ -990,6 +995,11 @@ func show_load(goods: Array, people: Array) -> void:
 		show_seat(int(people[i][2]) if (people[i] as Array).size() > 2 else i, int(people[i][0]), str(people[i][1]))
 
 
+## Boden unter der Sitzfläche, wie in Boarding.track
+func _footwell() -> float:
+	return -0.30 if kind == "bus" else -0.42
+
+
 func show_seat(i: int, sd: int, role := "") -> void:
 	if i >= (spec.seats as Array).size():
 		return
@@ -998,7 +1008,7 @@ func show_seat(i: int, sd: int, role := "") -> void:
 		p = (model as BikeModel).passenger(sd, role)
 		p.position -= spec.seats[0]
 	else:
-		p = Models.bust(sd, role)
+		p = Models.bust(sd, role, _footwell())
 		p.position = (spec.seats[i] as Vector3) - (spec.seats[0] as Vector3)
 	p.set_meta("seat", i)
 	p.visible = not vacant.has(i)

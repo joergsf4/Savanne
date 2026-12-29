@@ -1,3 +1,7 @@
 .godot/
 out/
 .DS_Store
+# Rohdaten der Bewegungsaufnahmen: groß und nicht zum Weitergeben
+/Rokoko*/
+/Bandai Namco*/
+/READ_ME_FIRST_.txt

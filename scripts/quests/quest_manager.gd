@@ -1652,7 +1652,7 @@ func _tour_step(q: Quest, s: Dictionary, h: Herd, d: float, dt: float) -> void:
 				p.watch = h.center()
 				# Erst Kamera, dann wechseln sie die Haltung
 				var late: bool = q.hold > 0.35 + 0.12 * i
-				var way: Array = [["photo", "camera"], ["kneel_photo", "camera"], ["spy", "binocular"], ["point", ""], ["selfie", "phone"], ["photo", "phone"]][(i * 2 + int(late) + (int(p.seed_) if i > 0 else 0)) % 6]
+				var way: Array = [["photo", "camera"], ["kneel_photo", "camera"], ["spy", "binocular"], ["point", ""], ["selfie", "phone"], ["look_out", ""]][(i * 2 + int(late) + (int(p.seed_) if i > 0 else 0)) % 6]
 				if i == 0:
 					way = ["kneel_photo" if late else "photo", "camera"]
 				p.pose = way[0]

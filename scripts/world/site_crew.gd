@@ -3,6 +3,7 @@ extends Node3D
 ## Die Leute auf einer Baustelle und was dort überall gleich aussieht: Zelte, Zaun, Material.
 
 const REACH := 260.0
+const STAND := 0.48             ## so weit steht das Stativ vor den Augen
 
 var folk: Array[Person] = []
 var _jobs: Array[Dictionary] = []
@@ -104,10 +105,10 @@ func _process(dt: float) -> void:
 			continue
 		var act: String = j.act
 		if act == "survey":
-			act = "spy"
 			var f := ((j.face as Vector3) - (j.at as Vector3)) * Vector3(1, 0, 1)
 			_tripod.visible = true
-			var at := (j.at as Vector3) + f.normalized() * 0.48
+			var at := (j.at as Vector3) + f.normalized() * STAND
+			p.figure.rig = {"eye": Vector3(0, 1.41 + Game.world.floor_at(at.x, at.z).y - p.global_position.y, 0.14 - STAND)}
 			_tripod.global_transform = Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.z)), Game.world.floor_at(at.x, at.z))
 		p.pose = act
 		p.figure.hold(str(j.get("hand", "plan" if act == "plan" else "")))

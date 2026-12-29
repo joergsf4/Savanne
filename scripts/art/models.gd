@@ -201,9 +201,9 @@ static func small_car(col: Color) -> MeshInstance3D:
 
 # --- Menschen und Tiere -----------------------------------------------------
 
-## Sitzender Oberkörper für Fahrer und Mitfahrer.
-static func bust(sd: int, role := "") -> MeshInstance3D:
-	return Folk.bust(sd, role)
+## Sitzend, für Fahrer und Mitfahrer, siehe Folk.bust
+static func bust(sd: int, role := "", floor_y := 0.0, rim: Array[Vector3] = []) -> MeshInstance3D:
+	return Folk.bust(sd, role, floor_y, rim)
 
 
 ## Tier mit Gelenken, siehe Fauna und Critter

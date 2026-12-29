@@ -36,6 +36,7 @@ func run() -> void:
 	runner.check(tight > 1.15 and far < 24.0, "Spielstand in einem Gebäude: freier Platz höchstens %.0f m weiter" % far)
 	runner.check(tours > 0, "%d Reisegruppen unterwegs, Orte: %s" % [tours, kinds])
 	_wink()
+	_moves()
 	Game.playing = false
 
 
@@ -69,6 +70,46 @@ func _wink() -> void:
 		sweep = maxf(sweep, hi - lo)
 		f.free()
 	runner.check(off < 0.05 and tilt < 0.5 and sweep > 0.4, "Winken: Unterarm höchstens %.0f Grad schräg, Oberarm ruhig" % rad_to_deg(tilt))
+
+
+## Aufgenommene Bewegungen: keine Sprünge (auch nicht an der Naht), Füße rutschen nicht und versinken nicht
+func _moves() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var f := Figure.new()
+	add_child(f)
+	f.setup(2, "man")
+	f.global_position = cam.global_position + Vector3(0, 0, -3)
+	f.act = "take"
+	var base := f.global_position.y
+	for clip: StringName in Figure.MOVES.clips:
+		if Figure.MOVES.clips[clip].has("m"):
+			continue                              # Gangarten prüft gangart, sie gehen auf der Stelle
+		var jerk := 0.0
+		var at := 0.0
+		var slip := 0.0
+		var deep := 0.0
+		var hands: Array[Vector3] = [Vector3.INF, Vector3.INF]
+		var feet: Array[Vector3] = [Vector3.INF, Vector3.INF]
+		var n := int(Figure.MOVES.length(clip) * 30.0) + 30
+		for i in n:
+			f.rig = {"moves": Figure.MOVES, "clip": clip, "t": i / 30.0}
+			f.tick(1.0 / 30.0, 0.0)
+			for s in 2:
+				var h := f._palm[s].global_position
+				var o := f._foot[s].global_position
+				if i > 20:
+					var w := (h - hands[s]) * 30.0
+					if i > 21 and w.length() > jerk:
+						jerk = w.length()
+						at = i / 30.0
+					if o.y - base < Figure.ANKLE + 0.004 and feet[s].y - base < Figure.ANKLE + 0.004:
+						slip += Vector2(o.x - feet[s].x, o.z - feet[s].z).length()
+					deep = maxf(deep, base + Figure.ANKLE - o.y)
+				hands[s] = h
+				feet[s] = o
+		slip *= 60.0 / n
+		runner.check(jerk < 9.0 and slip < 1.2 and deep < 0.02, "%-7s Hand bis %.1f m/s (%.1f s), Füße rutschen %.0f cm/min, %.1f cm im Boden" % [clip, jerk, at, slip * 50.0, deep * 100.0])
+	f.free()
 
 
 func _sim(l: VillageLife, secs: float, each := Callable()) -> void:

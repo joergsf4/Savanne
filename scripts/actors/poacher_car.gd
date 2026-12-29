@@ -2,6 +2,8 @@ class_name PoacherCar
 extends AnimatableBody3D
 ## Pritschenwagen der Wilderer. Folgt einer Pistenlinie, wartet versteckt, flieht oder hält an.
 
+const HUB := Vector3(-0.36, 1.16, -0.56)   ## Nabe des Lenkrads
+
 var world: WorldGen
 var path := PackedVector2Array()
 var run := false
@@ -40,8 +42,13 @@ func setup(w: WorldGen, pts: PackedVector2Array, pos: Vector3, sd: int) -> void:
 	_dust = cloud(self, Color(0.88, 0.74, 0.56, 0.42), Vector3(0, 0.3, 2.0), 45 if Game.small else 90, 3.4, 4.0)
 	_steam = cloud(self, Color(0.95, 0.95, 0.94, 0.26), Vector3(0, 1.0, -1.6), 12 if Game.small else 22, 2.8, 2.6)
 	for x: float in [-0.36, 0.36]:
-		var p := Models.bust(sd + int(x > 0.0) * 4, "poacher")
-		p.position = Vector3(x, 0.92, -0.15)
+		var at := Vector3(x, 0.92, -0.15)
+		var rim: Array[Vector3] = []
+		if x < 0.0:
+			for h in Folk.grips(HUB, -0.45, 0.15):
+				rim.append(h - at)
+		var p := Models.bust(sd + int(x > 0.0) * 4, "poacher", 0.785 - at.y, rim)
+		p.position = at
 		_hull.add_child(p)
 		_busts.append(p)
 	_take(pts, Vector2(pos.x, pos.z))
@@ -169,7 +176,11 @@ static func model() -> MeshInstance3D:
 	k.box(Vector3(0, 0.98, -0.84), Vector3(1.46, 0.16, 0.12), col.darkened(0.2))
 	k.box(Vector3(0, 1.28, -0.72), Vector3(1.24, 0.40, 0.02), Color(0.36, 0.44, 0.45), Vector3(0.42, 0, 0))
 	for x: float in [-0.36, 0.36]:
-		k.box(Vector3(x, 1.02, 0.18), Vector3(0.46, 0.46, 0.10), Color(0.24, 0.19, 0.15), Vector3(0.12, 0, 0))
+		k.box(Vector3(x, 1.02, 0.10), Vector3(0.46, 0.50, 0.10), Color(0.24, 0.19, 0.15), Vector3(0.12, 0, 0))
+		k.bevel(Vector3(x, 0.83, -0.14), Vector3(0.46, 0.11, 0.48), 0.025, Color(0.28, 0.22, 0.17))
+	k.ring(HUB, Basis(Vector3.RIGHT, -0.45) * Vector3.BACK, 0.15, 0.014, dark, 14, 5)
+	k.box(HUB, Vector3(0.28, 0.03, 0.02), dark, Vector3(-0.45, 0, 0))
+	k.cyl(HUB, Vector3(HUB.x, 1.02, -0.80), 0.025, 0.025, dark, 6)
 	for sx: float in [-1.0, 1.0]:
 		k.frustum(Vector3(sx * 0.68, 0.60, -1.36), Vector2(0.30, 1.16), Vector2(0.28, 0.80), 0.27, col.darkened(0.05))
 		k.frustum(Vector3(sx * 0.74, 0.76, 1.10), Vector2(0.20, 1.10), Vector2(0.18, 0.86), 0.10, col.darkened(0.05))

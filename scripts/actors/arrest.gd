@@ -96,7 +96,7 @@ func _arrest(dt: float) -> void:
 		var away := r.global_position - c.global_position
 		away.y = 0.0
 		var d := away.length()
-		if d < 6.0 and c.pose == "":
+		if d < 6.0 and c.pose == "" and c.facing():
 			c.pose = "kneel_up"
 		if d > 0.85:
 			r.pose = ""
@@ -106,7 +106,8 @@ func _arrest(dt: float) -> void:
 			continue
 		r.halt()
 		r.watch = c.global_position
-		r.pose = "cuff"
+		r.pose = "cuff_low"
+		c.pose = "kneel_down"
 		var t := float(r.get_meta("t", 0.0)) + dt
 		r.set_meta("t", t)
 		_busy += minf(t, CUFF)

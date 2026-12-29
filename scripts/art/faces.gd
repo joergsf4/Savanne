@@ -709,6 +709,12 @@ static func hair(h: MeshKit, f: Dictionary, role: String, i: int, fem: bool, c: 
 					h.blob(Vector3(0, 1.640, .124), Vector3(.018, .014, .014), Color(.80, .28, .16), 6, 4, 0.0)
 				shell(h, f, LINE, .004, fade, .3)
 				return
+			if role in ["engineer", "builder"]:
+				# Darüber sitzt der Bauhelm, siehe Folk.prop("hardhat")
+				shell(h, f, LINE, .004, fade, .3)
+				if fem:
+					h.blob(Vector3(0, 1.596, .112), Vector3(.036, .032, .028), c, 9, 5, .03)
+				return
 			match i:
 				1, 4:
 					shell(h, f, LINE, .005, fade, .3)

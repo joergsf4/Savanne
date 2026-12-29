@@ -915,6 +915,11 @@ func _steering_wheel(at := Vector3(-0.4, 0.895, -0.43), tilt := -0.45) -> void:
 	add_child(steering)
 
 
+## Wo linke und rechte Hand das Lenkrad halten, in Fahrzeugkoordinaten
+func rim() -> Array[Vector3]:
+	return Folk.grips(steering.position, _steer_tilt, 0.172 * steering.scale.x)
+
+
 ## Lenkrad oder Lenker nachführen
 func turn(steer: float) -> void:
 	steering.rotation = Vector3(_steer_tilt, 0, -steer * _steer_turn)
